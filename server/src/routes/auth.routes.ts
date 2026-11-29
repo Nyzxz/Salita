@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { parseAvatarUpload, readAvatar, removeAvatar, saveAvatar } from '../auth/avatar.service.js';
-import type { Achievements, ApiResponse, AuthSession, NotificationFeed, User } from '../../../shared/src/types.js';
+import type { Achievements, ApiResponse, AuthSession, NotificationFeed, StudentBootstrap, User } from '../../../shared/src/types.js';
 import {
   changePassword,
   login,
@@ -12,6 +12,7 @@ import {
 import { clearSessionCookie } from '../auth/cookies.js';
 import { toCookieSession } from '../auth/sessionResponse.js';
 import { ensureDueSoonReminders, listNotifications, markNotificationsRead, parseMarkReadRequest, streamNotificationEvents } from '../notifications/notifications.service.js';
+import { getStudentBootstrap } from '../dashboard/bootstrap.service.js';
 import { getAchievements } from '../achievements/achievements.service.js';
 import { clientIpFrom } from '../auth/ipThrottle.js';
 import { loginOutcomeToHttp } from '../auth/loginOutcome.js';
@@ -70,6 +71,13 @@ authRouter.get('/me', requireAuthAllowingPasswordChange(), async (req, res, next
         isClosed: () => closed,
       });
       res.end();
+      return;
+    }
+    if (req.query.action === 'bootstrap') {
+      const viewer = res.locals.user as User;
+      if (viewer.role !== 'STUDENT') throw new ApiError(403, 'Your account is not allowed to do that.');
+      const body: ApiResponse<StudentBootstrap> = { success: true, data: await getStudentBootstrap(viewer) };
+      res.json(body);
       return;
     }
     if (req.query.action === 'achievements') {

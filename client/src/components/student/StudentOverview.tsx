@@ -5,6 +5,7 @@ import { formatDateTime, timeUntil } from '../../lib/dates';
 import { onLive } from '../../lib/live';
 import type { useTasksAndSubmissions } from '../../hooks/useTasksAndSubmissions';
 import { PageIntro } from '../ui/PageIntro';
+import { Skeleton } from '../ui/Skeleton';
 import { BookIcon, ChartIcon, ClipboardCheckIcon, QuizIcon, TargetIcon } from '../common/icons';
 import { AchievementsPanel } from './AchievementsPanel';
 import type { StudentTab } from './StudentSidebar';
@@ -101,7 +102,12 @@ export function StudentOverview({ name, learning, onOpen }: StudentOverviewProps
 
       <section aria-labelledby="due-next-heading" className="surface p-5">
         <h3 id="due-next-heading" className="text-lg font-semibold text-parchment">Due next</h3>
-        {dueNext.length === 0 ? (
+        {quizzes === null || learning.tasks === null ? (
+          <div role="status" aria-label="Loading deadlines" className="mt-3 flex flex-col gap-3">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : dueNext.length === 0 ? (
           <p className="mt-2 text-sm text-muted">Nothing with a deadline right now. Nice work!</p>
         ) : (
           <ul className="mt-3 flex flex-col divide-y divide-night-border">

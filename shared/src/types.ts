@@ -487,6 +487,17 @@ export interface QuestionBankList {
   topics: string[];
 }
 
+/** The student dashboard's first-paint data, fetched in a single request. */
+export interface StudentBootstrap {
+  user: User;
+  tasks: ActivityTask[];
+  submissions: SubmissionRecord[];
+  quizzes: QuizContent[];
+  attempts: QuizAttemptRecord[];
+  notifications: NotificationFeed;
+  achievements: Achievements;
+}
+
 export interface Badge {
   id: string;
   title: string;

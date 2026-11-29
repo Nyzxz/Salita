@@ -7,6 +7,7 @@ import type {
   UpdateProfileRequest,
   User,
 } from '@shared/types';
+import { takeBootstrap } from '../lib/bootstrap';
 import { apiDelete, apiGet, apiPost, apiPut } from './client';
 
 export function loginRequest(credentials: LoginRequest): Promise<AuthSession> {
@@ -32,12 +33,12 @@ export function logoutRequest(): Promise<null> {
   return apiPost<null>('/api/auth/me?action=logout', {});
 }
 
-export function fetchAchievements(): Promise<Achievements> {
-  return apiGet<Achievements>('/api/auth/me', { action: 'achievements' });
+export async function fetchAchievements(): Promise<Achievements> {
+  return (await takeBootstrap('achievements')) ?? apiGet<Achievements>('/api/auth/me', { action: 'achievements' });
 }
 
-export function fetchNotifications(): Promise<NotificationFeed> {
-  return apiGet<NotificationFeed>('/api/auth/me', { action: 'notifications' });
+export async function fetchNotifications(): Promise<NotificationFeed> {
+  return (await takeBootstrap('notifications')) ?? apiGet<NotificationFeed>('/api/auth/me', { action: 'notifications' });
 }
 
 export function markNotificationsRead(request: { ids: string[] } | { all: true }): Promise<NotificationFeed> {

@@ -53,6 +53,8 @@ const quizSchema = new Schema<IQuiz>(
   { timestamps: { createdAt: true, updatedAt: false } },
 );
 
+quizSchema.index({ createdAt: -1 });
+
 export const Quiz: Model<IQuiz> =
   (mongoose.models.Quiz as Model<IQuiz> | undefined) ??
   mongoose.model<IQuiz>('Quiz', quizSchema);

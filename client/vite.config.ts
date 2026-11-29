@@ -12,6 +12,16 @@ export default defineConfig({
       '@shared': path.resolve(dirname, '../shared/src'),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // React and the router change rarely, so they get their own long-cached file.
+        manualChunks: {
+          vendor: ['react', 'react-dom', 'react-router-dom'],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

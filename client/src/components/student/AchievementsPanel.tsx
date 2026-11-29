@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Achievements } from '@shared/types';
 import { fetchAchievements } from '../../api/auth';
 import { onLive } from '../../lib/live';
+import { Skeleton } from '../ui/Skeleton';
 
 /** Daily streak plus badges for clearing difficulty tiers and other milestones. */
 export function AchievementsPanel() {
@@ -22,7 +23,14 @@ export function AchievementsPanel() {
     };
   }, []);
 
-  if (!data) return null;
+  if (!data) {
+    return (
+      <section aria-label="Loading streak and badges" role="status" className="surface p-5">
+        <Skeleton className="h-6 w-40" />
+        <Skeleton className="mt-3 h-4 w-3/4" />
+      </section>
+    );
+  }
   const earned = data.badges.filter((badge) => badge.earned).length;
 
   return (

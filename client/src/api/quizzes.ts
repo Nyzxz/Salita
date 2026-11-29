@@ -11,10 +11,11 @@ import type {
   TeacherAnalytics,
   UpdateQuizRequest,
 } from '@shared/types';
+import { takeBootstrap } from '../lib/bootstrap';
 import { apiDelete, apiGet, apiGetPage, apiPost, apiPut } from './client';
 
-export function fetchQuizzes(token?: string): Promise<QuizContent[]> {
-  return apiGet<QuizContent[]>('/api/quizzes', undefined, token);
+export async function fetchQuizzes(token?: string): Promise<QuizContent[]> {
+  return (await takeBootstrap('quizzes')) ?? apiGet<QuizContent[]>('/api/quizzes', undefined, token);
 }
 
 export function createQuiz(request: CreateQuizRequest, token?: string): Promise<QuizContent> {
@@ -46,8 +47,8 @@ export function grantRetakes(quizId: string, studentIds: string[]): Promise<{ gr
   return apiPost<{ granted: number }>(`/api/quizzes/${encodeURIComponent(quizId)}/retakes`, { studentIds });
 }
 
-export function fetchMyQuizAttempts(token?: string): Promise<QuizAttemptRecord[]> {
-  return apiGet<QuizAttemptRecord[]>('/api/quizzes/attempts/me', undefined, token);
+export async function fetchMyQuizAttempts(token?: string): Promise<QuizAttemptRecord[]> {
+  return (await takeBootstrap('attempts')) ?? apiGet<QuizAttemptRecord[]>('/api/quizzes/attempts/me', undefined, token);
 }
 
 export async function fetchQuizResults(

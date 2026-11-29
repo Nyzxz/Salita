@@ -10,6 +10,7 @@ import {
 import type { AuthSession, LoginRequest, User } from '@shared/types';
 import { fetchCurrentUser, loginRequest, logoutRequest } from '../api/auth';
 import { ApiRequestError, onUnauthorized } from '../api/client';
+import { resetStudentBootstrap, startStudentBootstrap, takeBootstrap } from '../lib/bootstrap';
 import { startLive, stopLive } from '../lib/live';
 
 /**
@@ -36,13 +37,20 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function readHint(): { expiresAt: string } | null {
+interface Hint {
+  expiresAt: string;
+  /** The last-known profile, so the dashboard can draw at once while the server re-checks the cookie. */
+  user?: User;
+}
+
+function readHint(): Hint | null {
   try {
     const raw = window.localStorage.getItem(HINT_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as { expiresAt?: string };
+    const parsed = JSON.parse(raw) as { expiresAt?: string; user?: User };
     if (!parsed.expiresAt || new Date(parsed.expiresAt).getTime() <= Date.now()) return null;
-    return { expiresAt: parsed.expiresAt };
+    const user = parsed.user && typeof parsed.user.id === 'string' && parsed.user.role ? parsed.user : undefined;
+    return { expiresAt: parsed.expiresAt, user };
   } catch {
     return null;
   }
@@ -50,7 +58,9 @@ function readHint(): { expiresAt: string } | null {
 
 function writeHint(session: AuthSession | null): void {
   try {
-    if (session) window.localStorage.setItem(HINT_KEY, JSON.stringify({ expiresAt: session.expiresAt }));
+    if (session) {
+      window.localStorage.setItem(HINT_KEY, JSON.stringify({ expiresAt: session.expiresAt, user: session.user }));
+    }
     else window.localStorage.removeItem(HINT_KEY);
   } catch {
     // Storage can be unavailable (private mode); the session just won't survive a reload.
@@ -67,13 +77,22 @@ function dropLegacyToken(): void {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<AuthSession | null>(null);
-  const [isRestoring, setIsRestoring] = useState(true);
+  // With a remembered profile the screen draws straight away (no "Checking your session…" wait); the
+  // cookie is re-checked in the background and the screen signs out if the server rejects it.
+  const [initial] = useState(() => {
+    dropLegacyToken();
+    const hint = readHint();
+    if (hint?.user?.role === 'STUDENT') startStudentBootstrap();
+    return hint;
+  });
+  const [session, setSession] = useState<AuthSession | null>(() =>
+    initial?.user ? { user: initial.user, token: COOKIE_SESSION_MARKER, expiresAt: initial.expiresAt } : null,
+  );
+  const [isRestoring, setIsRestoring] = useState(!initial?.user && initial !== null);
 
   useEffect(() => {
     let cancelled = false;
-    dropLegacyToken();
-    const hint = readHint();
+    const hint = initial;
 
     if (!hint) {
       writeHint(null);
@@ -81,9 +100,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    fetchCurrentUser()
+    const check =
+      hint.user?.role === 'STUDENT'
+        ? takeBootstrap('user').then((user) => user ?? fetchCurrentUser())
+        : fetchCurrentUser();
+
+    check
       .then((user) => {
-        if (!cancelled) setSession({ user, token: COOKIE_SESSION_MARKER, expiresAt: hint.expiresAt });
+        if (cancelled) return;
+        const next: AuthSession = { user, token: COOKIE_SESSION_MARKER, expiresAt: hint.expiresAt };
+        writeHint(next);
+        setSession(next);
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -118,6 +145,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (credentials: LoginRequest) => {
     const next = await loginRequest(credentials);
     writeHint(next);
+    resetStudentBootstrap();
+    if (next.user.role === 'STUDENT') startStudentBootstrap();
     setSession(next);
     return next;
   }, []);
@@ -125,6 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(() => {
     // Ask the server to clear the cookie; the screen signs out immediately either way.
     void logoutRequest().catch(() => undefined);
+    resetStudentBootstrap();
     writeHint(null);
     setSession(null);
   }, []);
@@ -135,7 +165,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const updateUser = useCallback((user: User) => {
-    setSession((current) => (current ? { ...current, user } : current));
+    setSession((current) => {
+      if (!current) return current;
+      const next = { ...current, user };
+      writeHint(next);
+      return next;
+    });
   }, []);
 
   const value = useMemo(

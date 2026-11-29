@@ -73,6 +73,8 @@ submissionSchema.index({ taskId: 1, studentId: 1 }, { unique: true });
 // The grading lists filter by status and sort newest first.
 submissionSchema.index({ status: 1, submittedAt: -1 });
 submissionSchema.index({ submittedAt: -1 });
+// A student's own list (dashboard, grades, achievements) is looked up by student, newest first.
+submissionSchema.index({ studentId: 1, submittedAt: -1 });
 
 export const Submission: Model<SubmissionDocument> =
   (mongoose.models.Submission as Model<SubmissionDocument> | undefined) ??

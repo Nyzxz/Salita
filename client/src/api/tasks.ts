@@ -8,14 +8,15 @@ import type {
   TaskType,
   UploadAttachmentRequest,
 } from '@shared/types';
+import { takeBootstrap } from '../lib/bootstrap';
 import { apiDownload, apiGet, apiGetPage, apiPost, apiPut } from './client';
 
-export function fetchTasks(token?: string): Promise<ActivityTask[]> {
-  return apiGet<ActivityTask[]>('/api/tasks', undefined, token);
+export async function fetchTasks(token?: string): Promise<ActivityTask[]> {
+  return (await takeBootstrap('tasks')) ?? apiGet<ActivityTask[]>('/api/tasks', undefined, token);
 }
 
-export function fetchMySubmissions(token?: string): Promise<SubmissionRecord[]> {
-  return apiGet<SubmissionRecord[]>('/api/submissions/me', undefined, token);
+export async function fetchMySubmissions(token?: string): Promise<SubmissionRecord[]> {
+  return (await takeBootstrap('submissions')) ?? apiGet<SubmissionRecord[]>('/api/submissions/me', undefined, token);
 }
 
 export interface SubmissionQuery {

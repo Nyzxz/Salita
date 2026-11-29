@@ -1,20 +1,40 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthContext';
 import { ProtectedRoute } from './auth/ProtectedRoute';
 import { LoginPage } from './pages/LoginPage';
 import { StudentDashboard } from './pages/StudentDashboard';
-import { TeacherDashboard } from './pages/TeacherDashboard';
-import { TeacherGradingPage } from './pages/TeacherGradingPage';
-import { UserManagementPage } from './pages/admin/UserManagementPage';
-import { ContentStudioPage } from './pages/admin/ContentStudioPage';
-import { AnalyticsPage } from './pages/admin/AnalyticsPage';
-import { ChangePasswordPage } from './pages/ChangePasswordPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { LoadingState } from './components/common/LoadingState';
+
+// Teacher screens and the password page are only needed by some visitors, so they load on demand
+// instead of weighing down a student's first paint.
+const TeacherDashboard = lazy(() => import('./pages/TeacherDashboard').then((m) => ({ default: m.TeacherDashboard })));
+const TeacherGradingPage = lazy(() =>
+  import('./pages/TeacherGradingPage').then((m) => ({ default: m.TeacherGradingPage })),
+);
+const UserManagementPage = lazy(() =>
+  import('./pages/admin/UserManagementPage').then((m) => ({ default: m.UserManagementPage })),
+);
+const ContentStudioPage = lazy(() =>
+  import('./pages/admin/ContentStudioPage').then((m) => ({ default: m.ContentStudioPage })),
+);
+const AnalyticsPage = lazy(() => import('./pages/admin/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })));
+const ChangePasswordPage = lazy(() =>
+  import('./pages/ChangePasswordPage').then((m) => ({ default: m.ChangePasswordPage })),
+);
 
 export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
+        <Suspense
+          fallback={
+            <div className="mx-auto w-full max-w-5xl p-6">
+              <LoadingState />
+            </div>
+          }
+        >
         <Routes>
           <Route path="/" element={<Navigate to="/login" replace />} />
           <Route path="/login" element={<LoginPage />} />
@@ -69,6 +89,7 @@ export default function App() {
           />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
+        </Suspense>
       </AuthProvider>
     </BrowserRouter>
   );

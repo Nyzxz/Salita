@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { parseAvatarUpload, readAvatar, removeAvatar, saveAvatar } from '../../../server/src/auth/avatar.service.js';
-import type { Achievements, ApiResponse, AuthSession, NotificationFeed, User } from '../../../shared/src/types.js';
+import type { Achievements, ApiResponse, AuthSession, NotificationFeed, StudentBootstrap, User } from '../../../shared/src/types.js';
 import {
   changePassword,
   getUserFromRequest,
@@ -17,6 +17,7 @@ import {
   parseMarkReadRequest,
   streamNotificationEvents,
 } from '../../../server/src/notifications/notifications.service.js';
+import { getStudentBootstrap } from '../../../server/src/dashboard/bootstrap.service.js';
 import { getAchievements } from '../../../server/src/achievements/achievements.service.js';
 
 function fail(res: VercelResponse, status: number, error: string): void {
@@ -30,6 +31,7 @@ function fail(res: VercelResponse, status: number, error: string): void {
  * POST /api/auth/me?action=password          — change my password (sets a fresh session cookie)
  * POST /api/auth/me?action=logout            — end my session (clears the cookie)
  * GET  /api/auth/me?action=notifications     — my notifications and unread count
+ * GET  /api/auth/me?action=bootstrap         — a student's whole first-paint data in one call
  * GET  /api/auth/me?action=achievements      — my streak and badges
  * GET  /api/auth/me?action=events            — live update stream (server-sent events, ~50 s per connection)
  * POST /api/auth/me?action=notifications-read — mark notifications read ({ ids } or { all: true })
@@ -108,6 +110,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       isClosed: () => closed,
     });
     res.end();
+    return;
+  }
+
+  if (req.method === 'GET' && req.query.action === 'bootstrap') {
+    if (user.role !== 'STUDENT') {
+      const body: ApiResponse<null> = { success: false, data: null, error: 'Your account is not allowed to do that.' };
+      res.status(403).json(body);
+      return;
+    }
+    const body: ApiResponse<StudentBootstrap> = { success: true, data: await getStudentBootstrap(user) };
+    res.status(200).json(body);
     return;
   }
 

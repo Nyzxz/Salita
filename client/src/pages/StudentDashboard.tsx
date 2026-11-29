@@ -1,17 +1,32 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
-import { ProfileSection } from '../components/profile/ProfileSection';
-import { GradesSection } from '../components/student/GradesSection';
 import { StudentTopNav } from '../components/student/StudentTopNav';
 import { StudentSidebar, type StudentTab } from '../components/student/StudentSidebar';
 import { StudentOverview } from '../components/student/StudentOverview';
-import { TaskListSection } from '../components/student/TaskListSection';
-import { VocabExplorer } from '../components/vocab/VocabExplorer';
 import { useTasksAndSubmissions } from '../hooks/useTasksAndSubmissions';
-import { AssignedQuizzes } from '../components/quiz/AssignedQuizzes';
 import { AppFooter } from '../components/layout/AppFooter';
-import { AuthoredLectures } from '../components/student/AuthoredLectures';
+import { LoadingState } from '../components/common/LoadingState';
+
+// Every tab except the landing one loads when it is first opened.
+const ProfileSection = lazy(() =>
+  import('../components/profile/ProfileSection').then((m) => ({ default: m.ProfileSection })),
+);
+const GradesSection = lazy(() =>
+  import('../components/student/GradesSection').then((m) => ({ default: m.GradesSection })),
+);
+const TaskListSection = lazy(() =>
+  import('../components/student/TaskListSection').then((m) => ({ default: m.TaskListSection })),
+);
+const VocabExplorer = lazy(() =>
+  import('../components/vocab/VocabExplorer').then((m) => ({ default: m.VocabExplorer })),
+);
+const AssignedQuizzes = lazy(() =>
+  import('../components/quiz/AssignedQuizzes').then((m) => ({ default: m.AssignedQuizzes })),
+);
+const AuthoredLectures = lazy(() =>
+  import('../components/student/AuthoredLectures').then((m) => ({ default: m.AuthoredLectures })),
+);
 
 const TAB_IDS: StudentTab[] = ['dashboard', 'lectures', 'quizzes', 'activities', 'performance', 'grades', 'profile'];
 
@@ -62,7 +77,9 @@ export function StudentDashboard() {
       <div className="mx-auto grid w-full grid-cols-[minmax(0,1fr)] max-w-[1400px] 2xl:max-w-[1760px] flex-1 gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-10 lg:py-10 xl:px-8">
         <StudentSidebar activeTab={activeTab} onChangeTab={changeTab} />
         <main className="min-w-0">
-        <div key={activeTab} className="animate-fade-in-up">
+        {/* The landing tab skips the fade so the first paint (the LCP element) is never held at opacity 0. */}
+        <div key={activeTab} className={activeTab === 'dashboard' ? undefined : 'animate-fade-in-up'}>
+          <Suspense fallback={<LoadingState />}>
           {activeTab === 'dashboard' && (
             <StudentOverview name={session?.user.name ?? ''} learning={learning} onOpen={changeTab} />
           )}
@@ -93,6 +110,7 @@ export function StudentDashboard() {
           )}
           {activeTab === 'grades' && <GradesSection learning={learning} />}
           {activeTab === 'profile' && <ProfileSection />}
+          </Suspense>
         </div>
         </main>
       </div>
