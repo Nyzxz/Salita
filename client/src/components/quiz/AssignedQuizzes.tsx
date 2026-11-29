@@ -18,8 +18,8 @@ import { PageIntro } from '../ui/PageIntro';
 import { QuizReview } from './QuizReview';
 import { QuizGameResult } from './QuizGameResult';
 import { QuizGameTake } from './QuizGameTake';
-import { loadString, saveString } from '../../lib/localSet';
-import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, ClockIcon, QuizIcon } from '../common/icons';
+import { useLiveRefresh } from '../../lib/live';
+import { ArrowRightIcon, CheckIcon, ClockIcon, QuizIcon } from '../common/icons';
 
 interface QuestionLayout {
   /** Index of the question in the quiz as the teacher wrote it. */
@@ -101,7 +101,6 @@ export function AssignedQuizzes() {
   const [layout, setLayout] = useState<QuestionLayout[]>([]);
   const [flagged, setFlagged] = useState<number[]>([]);
   const [confirming, setConfirming] = useState(false);
-  const [gameMode, setGameMode] = useState(() => loadString('salita.quiz.game') !== '0');
   const [quizXp, setQuizXp] = useState(0);
   const userId = session?.user.id ?? '';
   const [latestAttempt, setLatestAttempt] = useState<QuizAttemptRecord | null>(null);
@@ -115,6 +114,19 @@ export function AssignedQuizzes() {
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const answersRef = useRef<number[]>([]);
   answersRef.current = answers;
+
+  const quizOpen = useRef(false);
+  quizOpen.current = selectedQuiz !== null;
+
+  // New or changed quizzes (and a changed difficulty) arrive live. The quiz being taken is never swapped out.
+  useLiveRefresh(() => {
+    Promise.all([fetchQuizzes(token), fetchMyQuizAttempts(token)])
+      .then(([quizList, attemptList]) => {
+        setQuizzes(quizList);
+        if (!quizOpen.current) setAttempts(attemptList);
+      })
+      .catch(() => undefined);
+  });
 
   useEffect(() => {
     let active = true;
@@ -229,10 +241,6 @@ export function AssignedQuizzes() {
       {selectedQuiz && !latestAttempt ? (
         <div className="surface flex animate-fade-in flex-col gap-7 p-6 sm:p-8">
           <div>
-            <button type="button" onClick={() => { setSelectedQuiz(null); setDeadline(null); }} className="btn-ghost btn-sm -ml-3 mb-3">
-              <ArrowLeftIcon className="h-3.5 w-3.5" />
-              Back to quizzes
-            </button>
             <h3 className="text-2xl font-semibold text-parchment">{selectedQuiz.title}</h3>
             <p className="mt-2 text-sm text-muted">{selectedQuiz.description}</p>
             {selectedQuiz.timeLimitMinutes && (
@@ -249,18 +257,7 @@ export function AssignedQuizzes() {
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs text-muted">{gameMode ? 'Game mode: one question at a time, with XP, combos and sound.' : 'Classic mode: all questions on one page.'}</p>
-            <button
-              type="button"
-              className="btn-ghost btn-sm"
-              onClick={() => { const next = !gameMode; setGameMode(next); saveString('salita.quiz.game', next ? '1' : '0'); }}
-            >
-              {gameMode ? 'Switch to classic' : 'Switch to game mode'}
-            </button>
-          </div>
-
-          {gameMode && layout.length > 0 && !confirming && (
+          {layout.length > 0 && !confirming && (
             <QuizGameTake
               quiz={selectedQuiz}
               layout={layout}
@@ -274,77 +271,29 @@ export function AssignedQuizzes() {
             />
           )}
 
-          {!gameMode && layout.map(({ questionIndex, optionOrder }, position) => {
-            const question = selectedQuiz.questions[questionIndex];
-            return (
-              <fieldset key={questionIndex} className="flex flex-col gap-3">
-                <legend className="mb-3 flex w-full items-start gap-3 font-medium text-parchment">
-                  <span className="flex h-6 w-6 flex-none items-center justify-center rounded-md bg-gold/15 text-xs font-bold text-gold">{position + 1}</span>
-                  <span className="flex-1">{question.questionText}</span>
-                  <span className="badge-neutral flex-none">{question.points} pts</span>
-                  <button
-                    type="button"
-                    onClick={() => toggleFlag(questionIndex)}
-                    aria-pressed={flagged.includes(questionIndex)}
-                    className={`flex-none rounded-md border px-2 py-0.5 text-xs transition ${flagged.includes(questionIndex) ? 'border-gold bg-gold/15 text-gold' : 'border-night-border text-muted hover:text-parchment'}`}
-                  >
-                    {flagged.includes(questionIndex) ? '⚑ Flagged' : '⚐ Flag'}
-                  </button>
-                </legend>
-                {optionOrder.map((optionIndex) => (
-                  <label
-                    key={optionIndex}
-                    className={`flex cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-sm transition duration-150 ${
-                      answers[questionIndex] === optionIndex
-                        ? 'border-gold bg-gold/10 text-parchment shadow-[0_0_0_3px_rgba(232,169,60,0.1)]'
-                        : 'border-night-border bg-night-deep/40 text-muted hover:border-gold/40 hover:text-parchment'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name={`question-${questionIndex}`}
-                      value={optionIndex}
-                      checked={answers[questionIndex] === optionIndex}
-                      onChange={() => setAnswers((current) => current.map((answer, index) => index === questionIndex ? optionIndex : answer))}
-                      className="accent-gold"
-                    />
-                    {question.options[optionIndex]}
-                  </label>
-                ))}
-              </fieldset>
-            );
-          })}
-
           {confirming ? (
             <div className="rounded-2xl border border-gold/30 bg-gold/5 p-5" role="region" aria-label="Check your answers before submitting">
               <h4 className="text-lg font-semibold text-parchment">Check your answers</h4>
               <p className="mt-1 text-sm text-muted">
                 {answers.filter((answer) => answer >= 0).length} of {answers.length} answered
-                {flagged.length > 0 ? ` · ${flagged.length} flagged` : ''}. You can’t change them after you submit.
+                {flagged.length > 0 ? ` · ${flagged.length} flagged` : ''}. Answers can’t be changed now.
               </p>
               <ol className="mt-4 grid grid-cols-5 gap-2 sm:grid-cols-8">
                 {layout.map(({ questionIndex }, position) => {
                   const answered = answers[questionIndex] >= 0;
                   return (
-                    <li key={questionIndex}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setConfirming(false);
-                          window.setTimeout(() => document.getElementsByName(`question-${questionIndex}`)[0]?.scrollIntoView({ block: 'center' }), 50);
-                        }}
-                        aria-label={`Question ${position + 1}: ${answered ? 'answered' : 'not answered'}${flagged.includes(questionIndex) ? ', flagged' : ''}`}
-                        className={`relative w-full rounded-lg border py-2 text-sm font-semibold ${answered ? 'border-leaf/50 bg-leaf/10 text-leaf' : 'border-clay/50 bg-clay/10 text-clay'}`}
-                      >
-                        {position + 1}
-                        {flagged.includes(questionIndex) && <span className="absolute -right-1 -top-1 text-xs text-gold">⚑</span>}
-                      </button>
+                    <li
+                      key={questionIndex}
+                      aria-label={`Question ${position + 1}: ${answered ? 'answered' : 'not answered'}${flagged.includes(questionIndex) ? ', flagged' : ''}`}
+                      className={`relative rounded-lg border py-2 text-center text-sm font-semibold ${answered ? 'border-leaf/50 bg-leaf/10 text-leaf' : 'border-clay/50 bg-clay/10 text-clay'}`}
+                    >
+                      {position + 1}
+                      {flagged.includes(questionIndex) && <span className="absolute -right-1 -top-1 text-xs text-gold">⚑</span>}
                     </li>
                   );
                 })}
               </ol>
               <div className="mt-5 flex flex-wrap gap-3">
-                <button type="button" className="btn-secondary" onClick={() => setConfirming(false)}>Keep working</button>
                 <button type="button" disabled={isSubmitting} onClick={() => void handleSubmit(true)} className="btn-primary">
                   {isSubmitting ? 'Submitting…' : 'Submit quiz'}
                 </button>
@@ -353,18 +302,14 @@ export function AssignedQuizzes() {
                 <p className="mt-3 text-xs text-clay">Unanswered questions will count as wrong.</p>
               )}
             </div>
-          ) : gameMode ? null : (
-            <button type="button" onClick={() => setConfirming(true)} className="btn-primary self-start">
-              Review and submit
-            </button>
-          )}
+          ) : null}
         </div>
       ) : latestAttempt ? (
         <div className="surface animate-scale-in p-8 text-center sm:p-10">
           <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-leaf/15 text-leaf">
             <CheckIcon className="h-6 w-6" />
           </span>
-          {gameMode && <div className="mt-6"><QuizGameResult attempt={latestAttempt} quizXp={quizXp} userId={userId} /></div>}
+          <div className="mt-6"><QuizGameResult attempt={latestAttempt} quizXp={quizXp} userId={userId} /></div>
           <h3 className="mt-4 text-xl font-semibold text-parchment">Quiz submitted</h3>
           <p className="mt-1 text-xs text-muted">Your answers are reviewed below. Your teacher can open a retake if you need one.</p>
           <p className="mt-3 font-display text-5xl font-semibold text-gradient-gold">{latestAttempt.percentageScore}%</p>

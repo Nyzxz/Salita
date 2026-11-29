@@ -80,6 +80,11 @@ describe('login', () => {
     assert.equal(result.status, 401);
     assert.equal(result.body.error, GENERIC_LOGIN_ERROR);
   });
+  it('announces a locked account with 423', () => {
+    const result = loginOutcomeToHttp({ status: 'locked', retryAfterSeconds: 900 });
+    assert.equal(result.status, 423);
+    assert.equal(result.retryAfterSeconds, 900);
+  });
   it('rate limits with a retry time', () => {
     const result = loginOutcomeToHttp({ status: 'rate_limited', retryAfterSeconds: 30 });
     assert.equal(result.status, 429);

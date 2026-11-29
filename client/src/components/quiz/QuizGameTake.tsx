@@ -31,6 +31,8 @@ export function QuizGameTake({ quiz, layout, answers, flagged, onAnswer, onToggl
   const [popup, setPopup] = useState<{ text: string; key: number } | null>(null);
   const [muted, setMutedState] = useState(isMuted());
   const [elapsed, setElapsed] = useState(0);
+  const [timedOut, setTimedOut] = useState<Set<number>>(new Set());
+  const timeUp = useRef<() => void>(() => undefined);
   const shownAt = useRef(Date.now());
   const scored = useRef<Set<number>>(new Set(layout.filter(({ questionIndex }) => answers[questionIndex] >= 0).map(({ questionIndex }) => questionIndex)));
 
@@ -40,13 +42,31 @@ export function QuizGameTake({ quiz, layout, answers, flagged, onAnswer, onToggl
   const answered = answers.filter((answer) => answer >= 0).length;
   const isLast = step === layout.length - 1;
 
+  // When the bar runs out with no answer, the question is marked unanswered and the quiz moves on by itself.
+  timeUp.current = () => {
+    if (answers[questionIndex] >= 0) return;
+    setTimedOut((current) => new Set(current).add(questionIndex));
+    setCombo(0);
+    setPopup({ text: '⏱ Time’s up — marked unanswered', key: Date.now() });
+    if (isLast) onFinish();
+    else setStep((current) => current + 1);
+  };
+
   // Restart the question clock whenever a new question appears.
   useEffect(() => {
     shownAt.current = Date.now();
     setElapsed(0);
-    const interval = window.setInterval(() => setElapsed((Date.now() - shownAt.current) / 1000), 250);
+    let fired = false;
+    const interval = window.setInterval(() => {
+      const seconds = (Date.now() - shownAt.current) / 1000;
+      setElapsed(seconds);
+      if (!fired && seconds >= window_) {
+        fired = true;
+        timeUp.current();
+      }
+    }, 250);
     return () => window.clearInterval(interval);
-  }, [step]);
+  }, [step, window_]);
 
   const choose = (optionIndex: number) => {
     onAnswer(questionIndex, optionIndex);
@@ -103,13 +123,13 @@ export function QuizGameTake({ quiz, layout, answers, flagged, onAnswer, onToggl
         </div>
         <h3 className="mt-3 text-xl font-semibold leading-snug text-parchment">{question.questionText}</h3>
 
-        <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-white/10" aria-hidden="true" title="Answer before the bar runs out for a speed bonus">
+        <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-white/10" aria-hidden="true" title="Answer before the bar runs out, or the question is marked unanswered">
           <div
             className={`h-full rounded-full transition-[width] duration-200 ${remaining > 0 ? 'bg-gold' : 'bg-white/20'}`}
             style={{ width: `${(remaining / window_) * 100}%` }}
           />
         </div>
-        <p className="mt-1 text-[11px] text-muted">{remaining > 0 ? `⚡ Speed bonus for ${Math.ceil(remaining)}s more` : 'Speed bonus over — take your time'}</p>
+        <p className="mt-1 text-[11px] text-muted">{answers[questionIndex] >= 0 ? 'Answer locked in — move on when you are ready' : `⚡ ${Math.ceil(remaining)}s left — answer before the bar runs out`}</p>
 
         <div role="radiogroup" aria-label={question.questionText} className="mt-5 grid gap-3 sm:grid-cols-2">
           {optionOrder.map((optionIndex, position) => {
@@ -142,16 +162,15 @@ export function QuizGameTake({ quiz, layout, answers, flagged, onAnswer, onToggl
       </div>
 
       <div className="flex items-center justify-between gap-3">
-        <button type="button" className="btn-ghost" disabled={step === 0} onClick={() => setStep(step - 1)}>← Back</button>
-        <ol className="hidden flex-wrap justify-center gap-1.5 sm:flex" aria-label="Jump to a question">
+        <span className="text-xs text-muted">{timedOut.size > 0 ? `${timedOut.size} timed out` : ' '}</span>
+        <ol className="hidden flex-wrap justify-center gap-1.5 sm:flex" aria-label="Quiz progress by question">
           {layout.map((entry, position) => (
             <li key={entry.questionIndex}>
-              <button
-                type="button"
+              <span
+                role="img"
                 aria-label={`Question ${position + 1}${answers[entry.questionIndex] >= 0 ? ', answered' : ''}`}
                 aria-current={position === step ? 'step' : undefined}
-                onClick={() => setStep(position)}
-                className={`h-2.5 w-2.5 rounded-full transition ${position === step ? 'scale-150 bg-gold' : answers[entry.questionIndex] >= 0 ? 'bg-leaf' : 'bg-white/20'}`}
+                className={`block h-2.5 w-2.5 rounded-full transition ${position === step ? 'scale-150 bg-gold' : answers[entry.questionIndex] >= 0 ? 'bg-leaf' : 'bg-white/20'}`}
               />
             </li>
           ))}

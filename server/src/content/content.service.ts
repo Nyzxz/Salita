@@ -18,7 +18,7 @@ import {
 import { connectDB } from '../config/db.js';
 import { LearningContent, type LearningContentType } from '../models/LearningContent.js';
 import { TASKS } from '../data/tasks.data.js';
-import { matchesGrade, parseContentGrade } from '../grades.js';
+import { parseContentGrade } from '../grades.js';
 import { LIMITS } from '../limits.js';
 import { Attachment } from '../models/Attachment.js';
 import { Quiz } from '../models/Quiz.js';
@@ -154,10 +154,9 @@ export async function createLecture(user: User, request: CreateLectureRequest): 
   return toLectureRecord(record);
 }
 
-/** Students only see content for their own grade (or for all grades); teachers see everything. */
-function visibleTo<T extends { gradeLevel: string }>(items: T[], viewer?: User): T[] {
-  if (!viewer || viewer.role !== 'STUDENT') return items;
-  return items.filter((item) => matchesGrade(item.gradeLevel, viewer.section));
+/** Students no longer have a grade level, so lectures and tasks are open to every student. */
+function visibleTo<T extends { gradeLevel: string }>(items: T[], _viewer?: User): T[] {
+  return items;
 }
 
 export async function listLectures(viewer?: User): Promise<LectureRecord[]> {

@@ -103,12 +103,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     req.on('close', () => {
       closed = true;
     });
-    await streamNotificationEvents(user.id, {
+    const lastEventId = req.headers['last-event-id'];
+    await streamNotificationEvents(user, {
       write: (chunk) => {
         res.write(chunk);
       },
       isClosed: () => closed,
-    });
+    }, { lastEventId: typeof lastEventId === 'string' ? lastEventId : undefined });
     res.end();
     return;
   }

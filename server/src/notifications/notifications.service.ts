@@ -1,7 +1,8 @@
 import mongoose from 'mongoose';
 import type { NotificationFeed } from '../../../shared/src/types.js';
 import { connectDB } from '../config/db.js';
-import { matchesGrade } from '../grades.js';
+import { quizVisibleToTier } from '../difficulty.js';
+import { readSignals, signalKeysFor } from '../live/signals.js';
 import { liveFilter } from '../publishing.js';
 import { LearningContent } from '../models/LearningContent.js';
 import { Notification } from '../models/Notification.js';
@@ -43,9 +44,9 @@ export async function notifyUsers(userIds: readonly string[], notification: NewN
 export async function notifyStudentsOfGrade(gradeLevel: string, notification: NewNotification): Promise<void> {
   await safely(async () => {
     await connectDB();
-    const filter = gradeLevel === 'ALL'
-      ? { role: 'STUDENT' as const, status: 'ACTIVE' as const }
-      : { role: 'STUDENT' as const, status: 'ACTIVE' as const, section: gradeLevel };
+    // Students no longer have a grade level, so every active student hears about new content.
+    void gradeLevel;
+    const filter = { role: 'STUDENT' as const, status: 'ACTIVE' as const };
     const students = await UserModel.find(filter).select('_id').limit(MAX_RECIPIENTS).lean();
     await notifyUsers(students.map((student) => String(student._id)), notification);
   });
@@ -65,26 +66,26 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * Adds a reminder for each quiz or task the student has not done that closes within the next
  * day. Each reminder is created once (it carries a key), so opening the bell again adds nothing.
  */
-export async function ensureDueSoonReminders(student: { id: string; section?: string }): Promise<void> {
+export async function ensureDueSoonReminders(student: { id: string; difficulty?: string }): Promise<void> {
   await safely(async () => {
     await connectDB();
     const now = new Date();
     const horizon = new Date(now.getTime() + DAY_MS);
     const window = { $gt: now, $lte: horizon };
     const [quizzes, tasks, attempted, submitted] = await Promise.all([
-      Quiz.find({ dueDate: window, ...liveFilter() }).select('title dueDate gradeLevel').lean(),
-      LearningContent.find({ type: { $in: ['ACTIVITY', 'PERFORMANCE_TASK'] }, dueDate: window, ...liveFilter() }).select('title dueDate gradeLevel type').lean(),
+      Quiz.find({ dueDate: window, ...liveFilter() }).select('title dueDate difficulty').lean(),
+      LearningContent.find({ type: { $in: ['ACTIVITY', 'PERFORMANCE_TASK'] }, dueDate: window, ...liveFilter() }).select('title dueDate type').lean(),
       QuizAttempt.distinct('quizId', { studentId: student.id }),
       Submission.distinct('taskId', { studentId: student.id }),
     ]);
     const done = new Set([...attempted.map(String), ...submitted.map(String)]);
     const reminders: { key: string; title: string; body: string; link: string }[] = [];
     for (const quiz of quizzes) {
-      if (done.has(String(quiz._id)) || !matchesGrade(quiz.gradeLevel, student.section)) continue;
+      if (done.has(String(quiz._id)) || !quizVisibleToTier(quiz.difficulty, student.difficulty)) continue;
       reminders.push({ key: `due:quiz:${String(quiz._id)}`, title: 'Quiz closes soon', body: `“${quiz.title}” closes within 24 hours.`, link: '/dashboard/student#quizzes' });
     }
     for (const task of tasks) {
-      if (done.has(String(task._id)) || !matchesGrade(task.gradeLevel, student.section)) continue;
+      if (done.has(String(task._id))) continue;
       const isActivity = task.type === 'ACTIVITY';
       reminders.push({
         key: `due:task:${String(task._id)}`,
@@ -160,25 +161,29 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
  * functions have a time limit) and the browser reconnects.
  */
 export async function streamNotificationEvents(
-  userId: string,
+  viewer: { id: string; role: string },
   sink: EventSink,
-  options: { maxMs?: number; pollMs?: number; heartbeatMs?: number } = {},
+  options: { maxMs?: number; pollMs?: number; heartbeatMs?: number; lastEventId?: string } = {},
 ): Promise<void> {
   const { maxMs = 50_000, pollMs = 2_000, heartbeatMs = 15_000 } = options;
   await connectDB();
   const snapshot = async (): Promise<string> => {
-    const [latest, unread] = await Promise.all([
+    const userId = viewer.id;
+    const [latest, unread, signals] = await Promise.all([
       Notification.findOne({ userId }).sort({ createdAt: -1 }).select('createdAt').lean(),
       Notification.countDocuments({ userId, readAt: null }),
+      readSignals(signalKeysFor(viewer)),
     ]);
-    return `${latest ? latest.createdAt.getTime() : 0}:${unread}`;
+    return `${latest ? latest.createdAt.getTime() : 0}:${unread}:${signals}`;
   };
 
   const started = Date.now();
   let lastSeen = await snapshot();
   let lastWrite = Date.now();
   sink.write('retry: 3000\n\n');
-  sink.write(`event: ready\ndata: {}\n\n`);
+  sink.write(`event: ready\nid: ${lastSeen}\ndata: {}\n\n`);
+  // Something changed while the browser was reconnecting: tell it straight away.
+  if (options.lastEventId && options.lastEventId !== lastSeen) sink.write(`event: update\nid: ${lastSeen}\ndata: {}\n\n`);
 
   while (!sink.isClosed() && Date.now() - started < maxMs) {
     await sleep(pollMs);
@@ -187,7 +192,7 @@ export async function streamNotificationEvents(
     if (current !== lastSeen) {
       lastSeen = current;
       lastWrite = Date.now();
-      sink.write(`event: update\ndata: {}\n\n`);
+      sink.write(`event: update\nid: ${current}\ndata: {}\n\n`);
     } else if (Date.now() - lastWrite >= heartbeatMs) {
       lastWrite = Date.now();
       sink.write(': keep-alive\n\n');

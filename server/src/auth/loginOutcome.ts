@@ -19,6 +19,9 @@ export interface LoginHttpResult {
 export const GENERIC_LOGIN_ERROR =
   'Incorrect username, password, or role. After 3 failed attempts an account is locked for 15 minutes.';
 
+/** Shown (and recognised by the sign-in screen) when an account is locked. */
+export const ACCOUNT_LOCKED_ERROR = 'Your account is locked. Wait for 15 minutes.';
+
 /** One place that turns a login outcome into an HTTP status + message. */
 export function loginOutcomeToHttp(outcome: LoginOutcome): LoginHttpResult {
   switch (outcome.status) {
@@ -38,6 +41,12 @@ export function loginOutcomeToHttp(outcome: LoginOutcome): LoginHttpResult {
         },
       };
     }
+    case 'locked':
+      return {
+        status: 423,
+        retryAfterSeconds: outcome.retryAfterSeconds,
+        body: { success: false, data: null, error: ACCOUNT_LOCKED_ERROR },
+      };
     default:
       return { status: 401, body: { success: false, data: null, error: GENERIC_LOGIN_ERROR } };
   }

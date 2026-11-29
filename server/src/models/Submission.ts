@@ -1,4 +1,5 @@
 import mongoose, { type Document, type Model, type Types, Schema } from 'mongoose';
+import { signalOnWrite } from '../live/signals.js';
 
 export interface SubmissionDocument extends Document {
   taskId: string;
@@ -75,6 +76,8 @@ submissionSchema.index({ status: 1, submittedAt: -1 });
 submissionSchema.index({ submittedAt: -1 });
 // A student's own list (dashboard, grades, achievements) is looked up by student, newest first.
 submissionSchema.index({ studentId: 1, submittedAt: -1 });
+
+signalOnWrite(submissionSchema as never, ['results'], (doc) => (doc.studentId ? [`user:${String(doc.studentId)}`] : []));
 
 export const Submission: Model<SubmissionDocument> =
   (mongoose.models.Submission as Model<SubmissionDocument> | undefined) ??

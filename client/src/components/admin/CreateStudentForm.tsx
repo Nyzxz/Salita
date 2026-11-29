@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
-import { GRADE_LEVELS, type ClassSectionRecord, type CreateStudentRequest, type GradeLevel } from '@shared/types';
+import type { CreateStudentRequest, QuizDifficulty } from '@shared/types';
+import { DIFFICULTY_CHOICES } from '../../lib/difficulty';
 import { generateDefaultPassword } from '../../lib/passwordRules';
 import { CheckIcon, RefreshIcon } from '../common/icons';
 import { Notice } from '../ui/Notice';
@@ -8,21 +9,18 @@ interface CreateStudentFormProps {
   onSubmit: (request: CreateStudentRequest) => Promise<void>;
   isSaving: boolean;
   error: string | null;
-  /** Class sections the teacher has made; the picker only offers the ones for the chosen grade. */
-  sections: ClassSectionRecord[];
 }
 
 interface Draft {
   fullName: string;
   username: string;
   email: string;
-  section: GradeLevel | '';
-  classSection: string;
+  difficulty: QuizDifficulty;
 }
 
-const EMPTY: Draft = { fullName: '', username: '', email: '', section: '', classSection: '' };
+const EMPTY: Draft = { fullName: '', username: '', email: '', difficulty: 'EASY' };
 
-export function CreateStudentForm({ onSubmit, isSaving, error, sections }: CreateStudentFormProps) {
+export function CreateStudentForm({ onSubmit, isSaving, error }: CreateStudentFormProps) {
   const [form, setForm] = useState<Draft>(EMPTY);
   const [password, setPassword] = useState('');
   const [copied, setCopied] = useState(false);
@@ -40,10 +38,8 @@ export function CreateStudentForm({ onSubmit, isSaving, error, sections }: Creat
 
   const update = (field: keyof Draft) => (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const value = event.target.value;
-    // Changing the grade clears the section, since sections belong to one grade.
-    setForm((prev) => ({ ...prev, [field]: value, ...(field === 'section' ? { classSection: '' } : {}) }));
+    setForm((prev) => ({ ...prev, [field]: value }));
   };
-  const gradeSections = sections.filter((section) => section.grade === form.section);
 
   const regenerate = () => setPassword(generateDefaultPassword(form.fullName, form.username));
 
@@ -59,14 +55,13 @@ export function CreateStudentForm({ onSubmit, isSaving, error, sections }: Creat
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (form.section === '' || password === '') return;
+    if (password === '') return;
     try {
       await onSubmit({
         fullName: form.fullName,
         username: form.username,
         email: form.email,
-        section: form.section,
-        ...(form.classSection ? { classSection: form.classSection } : {}),
+        difficulty: form.difficulty,
         password,
       });
       setForm(EMPTY);
@@ -125,26 +120,11 @@ export function CreateStudentForm({ onSubmit, isSaving, error, sections }: Creat
       </div>
 
       <label className="block">
-        <span className="field-label">Grade</span>
-        <select required value={form.section} onChange={update('section')} className="field">
-          <option value="" disabled>
-            Select grade (7–12)…
-          </option>
-          {GRADE_LEVELS.map((grade) => (
-            <option key={grade} value={grade}>
-              {grade}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      <label className="block">
-        <span className="field-label">Section (optional)</span>
-        <select value={form.classSection} onChange={update('classSection')} disabled={form.section === ''} className="field">
-          <option value="">{form.section === '' ? 'Choose a grade first' : gradeSections.length === 0 ? 'No sections for this grade yet' : 'No section'}</option>
-          {gradeSections.map((section) => (
-            <option key={section.id} value={section.name}>
-              {section.name}
+        <span className="field-label">Difficulty</span>
+        <select value={form.difficulty} onChange={update('difficulty')} className="field">
+          {DIFFICULTY_CHOICES.map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              {choice.label}
             </option>
           ))}
         </select>
@@ -153,7 +133,7 @@ export function CreateStudentForm({ onSubmit, isSaving, error, sections }: Creat
       {error && <Notice tone="error">{error}</Notice>}
 
       <div>
-        <button type="submit" disabled={isSaving || password === '' || form.section === ''} className="btn-primary w-full">
+        <button type="submit" disabled={isSaving || password === ''} className="btn-primary w-full">
           {isSaving ? 'Creating…' : 'Create account'}
         </button>
       </div>

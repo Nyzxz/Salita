@@ -1,4 +1,5 @@
 import mongoose, { type Document, type Model, type Types, Schema } from 'mongoose';
+import { signalOnWrite } from '../live/signals.js';
 
 export interface IQuizAttempt extends Document {
   quizId: Types.ObjectId;
@@ -52,6 +53,8 @@ const quizAttemptSchema = new Schema<IQuizAttempt>(
 
 quizAttemptSchema.index({ studentId: 1, completedAt: -1 });
 quizAttemptSchema.index({ quizId: 1, completedAt: -1 });
+
+signalOnWrite(quizAttemptSchema as never, ['results'], (doc) => (doc.studentId ? [`user:${String(doc.studentId)}`] : []));
 
 export const QuizAttempt: Model<IQuizAttempt> =
   (mongoose.models.QuizAttempt as Model<IQuizAttempt> | undefined) ??

@@ -284,10 +284,8 @@ export interface User {
   name: string;
   role: UserRole;
   email?: string;
-  /** Students only: their grade level, e.g. "Grade 9". */
-  section?: string;
-  /** Students only: their class section within the grade, if the teacher set one. */
-  classSection?: string;
+  /** Students only: the difficulty tier set by their teacher (Easy by default). */
+  difficulty?: QuizDifficulty;
   /** True until a student replaces the default password a teacher gave them. */
   mustChangePassword?: boolean;
   /** Set when the user has uploaded a profile picture; changes each time it is replaced. */
@@ -328,9 +326,8 @@ export interface StudentAccount {
   fullName: string;
   username: string;
   email: string;
-  section: string;
-  /** Class section within the grade, like "Sampaguita" or "A". Optional. */
-  classSection?: string;
+  /** The difficulty tier the student works at. */
+  difficulty: QuizDifficulty;
   createdAt: string;
   status: 'ACTIVE' | 'INACTIVE';
   /** True while the student still has the default password a teacher set. */
@@ -343,10 +340,8 @@ export interface CreateStudentRequest {
   username: string;
   email: string;
   password: string;
-  /** One of GRADE_LEVELS. */
-  section: GradeLevel;
-  /** Name of one of the teacher's sections for that grade. */
-  classSection?: string;
+  /** Defaults to EASY. */
+  difficulty?: QuizDifficulty;
 }
 
 /**
@@ -356,9 +351,7 @@ export interface CreateStudentRequest {
 export interface UpdateStudentRequest {
   fullName?: string;
   email?: string;
-  section?: GradeLevel;
-  /** Empty string removes the student from their class section. */
-  classSection?: string;
+  difficulty?: QuizDifficulty;
   status?: StudentAccount['status'];
   password?: string;
 }
@@ -524,8 +517,7 @@ export interface ImportStudentRow {
   fullName: string;
   username: string;
   email: string;
-  section: GradeLevel;
-  classSection?: string;
+  difficulty?: QuizDifficulty;
 }
 
 export interface ImportStudentResult {
@@ -563,8 +555,7 @@ export interface QuizAnalyticsItem {
 export interface StudentProgressItem {
   studentId: string;
   studentName: string;
-  section: string;
-  classSection?: string;
+  difficulty: QuizDifficulty;
   quizzesTaken: number;
   quizAveragePercent: number | null;
   tasksGraded: number;

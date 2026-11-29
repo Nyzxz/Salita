@@ -10,7 +10,6 @@ import type {
 import mongoose from 'mongoose';
 import { connectDB } from '../config/db.js';
 import { findActivityTask } from '../content/content.service.js';
-import { matchesGrade } from '../grades.js';
 import { LIMITS } from '../limits.js';
 import { Attachment } from '../models/Attachment.js';
 import { LearningContent } from '../models/LearningContent.js';
@@ -80,10 +79,6 @@ export async function submitWork(
   const task = await findActivityTask(request.taskId);
   if (!task) {
     return { ok: false, status: 404, error: `No activity or task found with id "${request.taskId}".` };
-  }
-
-  if (!matchesGrade(task.gradeLevel, user.section)) {
-    return { ok: false, status: 403, error: 'This task is not assigned to your grade level.' };
   }
 
   if (!mongoose.isValidObjectId(user.id)) {
@@ -163,9 +158,6 @@ export async function submitWork(
 export async function uploadAttachment(user: User, request: UploadAttachmentRequest): Promise<ServiceResult<AttachmentInfo>> {
   const task = await findActivityTask(request.taskId);
   if (!task) return { ok: false, status: 404, error: 'No activity or task found for that file.' };
-  if (!matchesGrade(task.gradeLevel, user.section)) {
-    return { ok: false, status: 403, error: 'This task is not assigned to your grade level.' };
-  }
   if (!mongoose.isValidObjectId(user.id)) return { ok: false, status: 401, error: 'Your account session is invalid. Please sign in again.' };
 
   const bytes = Buffer.from(request.dataBase64, 'base64');

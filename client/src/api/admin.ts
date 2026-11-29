@@ -2,20 +2,20 @@ import type {
   CreateStudentRequest,
   ClassSectionRecord,
   GradeLevel,
+  QuizDifficulty,
   ImportStudentResult,
   ImportStudentRow,
   PageMeta,
   StudentAccount,
   UpdateStudentRequest,
 } from '@shared/types';
-import { apiDelete, apiDownload, apiGet, apiGetPage, apiPost, apiPut } from './client';
+import { apiDelete, apiDownload, apiGetPage, apiPost, apiPut } from './client';
 
 export interface StudentQuery {
   page?: number;
   limit?: number;
   q?: string;
-  section?: GradeLevel | '';
-  classSection?: string;
+  difficulty?: QuizDifficulty | '';
   status?: StudentAccount['status'] | '';
 }
 
@@ -25,8 +25,7 @@ export async function fetchStudents(
 ): Promise<{ items: StudentAccount[]; meta: PageMeta }> {
   const params: Record<string, string> = { page: String(query.page ?? 1), limit: String(query.limit ?? 50) };
   if (query.q?.trim()) params.q = query.q.trim();
-  if (query.section) params.section = query.section;
-  if (query.classSection) params.classSection = query.classSection;
+  if (query.difficulty) params.difficulty = query.difficulty;
   if (query.status) params.status = query.status;
   const { data, meta } = await apiGetPage<StudentAccount[]>('/api/admin/students', params);
   return { items: data, meta: meta ?? { total: data.length, page: 1, limit: data.length } };
@@ -61,13 +60,21 @@ export function downloadGradebook(): Promise<Blob> {
 }
 
 export function fetchSections(): Promise<ClassSectionRecord[]> {
-  return apiGet<ClassSectionRecord[]>('/api/admin/students', { resource: 'sections' });
+  return apiGetPage<ClassSectionRecord[]>('/api/admin/students', { resource: 'sections' }).then(
+    ({ data }) => data,
+  );
 }
 
 export function createSection(grade: GradeLevel, name: string): Promise<ClassSectionRecord> {
-  return apiPost<ClassSectionRecord>('/api/admin/students?resource=sections', { grade, name });
+  return apiPost<ClassSectionRecord>(
+    '/api/admin/students?resource=sections',
+    { grade, name },
+  );
 }
 
-export function deleteSection(id: string): Promise<{ id: string; studentsCleared: number }> {
-  return apiDelete<{ id: string; studentsCleared: number }>(`/api/admin/students?resource=sections&id=${encodeURIComponent(id)}`);
+export function deleteSection(id: string): Promise<{ id: string }> {
+  return apiDelete<{ id: string }>(
+    `/api/admin/students?resource=sections&id=${encodeURIComponent(id)}`,
+  );
 }
+

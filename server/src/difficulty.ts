@@ -13,3 +13,14 @@ export const DIFFICULTY_NAMES: Record<Difficulty, string> = {
 export function isDifficulty(value: unknown): value is Difficulty {
   return typeof value === 'string' && (QUIZ_DIFFICULTIES as readonly string[]).includes(value);
 }
+
+/** A stored tier, with anything missing or unknown counted as EASY (the default for every student). */
+export function toDifficulty(value: unknown): Difficulty {
+  return isDifficulty(value) ? value : 'EASY';
+}
+
+/** Quizzes with no tier are open to everyone; the rest show only to students on that tier. */
+export function quizVisibleToTier(quizDifficulty: unknown, studentDifficulty: unknown): boolean {
+  if (!isDifficulty(quizDifficulty)) return true;
+  return quizDifficulty === toDifficulty(studentDifficulty);
+}

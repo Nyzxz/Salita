@@ -1,4 +1,5 @@
 import mongoose, { type Document, type Model, type Types, Schema } from 'mongoose';
+import { signalOnWrite } from '../live/signals.js';
 
 export interface IQuestion {
   questionText: string;
@@ -54,6 +55,8 @@ const quizSchema = new Schema<IQuiz>(
 );
 
 quizSchema.index({ createdAt: -1 });
+
+signalOnWrite(quizSchema as never, ['content']);
 
 export const Quiz: Model<IQuiz> =
   (mongoose.models.Quiz as Model<IQuiz> | undefined) ??

@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { announcesNow, isLive, liveFilter, parsePublishing, publishingFlags } from '../publishing.js';
-import { DIFFICULTY_NAMES, isDifficulty, PASSING_PERCENT, QUIZ_DIFFICULTIES } from '../difficulty.js';
+import { DIFFICULTY_NAMES, isDifficulty, PASSING_PERCENT, quizVisibleToTier, QUIZ_DIFFICULTIES, toDifficulty } from '../difficulty.js';
 import { LearningContent } from '../models/LearningContent.js';
 import type {
   ContentGrade,
@@ -18,7 +18,7 @@ import type {
   User,
 } from '../../../shared/src/types.js';
 import { connectDB } from '../config/db.js';
-import { matchesGrade, parseContentGrade } from '../grades.js';
+import { parseContentGrade } from '../grades.js';
 import { LIMITS } from '../limits.js';
 import { notifyStudentsOfGrade, notifyUsers } from '../notifications/notifications.service.js';
 import { QuizRetake } from '../models/QuizRetake.js';
@@ -275,7 +275,7 @@ export async function listQuizzes(viewer?: User): Promise<QuizContent[]> {
   const all = quizzes.map((quiz) => toQuizContent(quiz, viewer?.role === 'TEACHER'));
   if (!viewer || viewer.role !== 'STUDENT') return all;
 
-  const mine = all.filter((quiz) => matchesGrade(quiz.gradeLevel, viewer.section));
+  const mine = all.filter((quiz) => quizVisibleToTier(quiz.difficulty, viewer.difficulty));
   const grants = await QuizRetake.find({ studentId: viewer.id }).select('quizId').lean();
   const open = new Set(grants.map((grant) => String(grant.quizId)));
   return mine.map((quiz) => (open.has(quiz.id) ? { ...quiz, retakeOpen: true } : quiz));
@@ -309,12 +309,12 @@ const SUBMIT_GRACE_MS = 30_000;
 
 /** Why a student may not open or submit this quiz right now, or null if they may. */
 async function whyBlocked(
-  quiz: { _id: unknown; dueDate?: Date | null; gradeLevel?: string; publishAt?: Date | null; isDraft?: boolean },
+  quiz: { _id: unknown; dueDate?: Date | null; difficulty?: string; publishAt?: Date | null; isDraft?: boolean },
   user: User,
   options: { checkDue: boolean; dueGraceMs?: number },
 ): Promise<{ status: number; error: string } | null> {
-  if (!matchesGrade(quiz.gradeLevel ?? 'ALL', user.section)) {
-    return { status: 403, error: 'This quiz is not assigned to your grade level.' };
+  if (!quizVisibleToTier(quiz.difficulty, user.difficulty)) {
+    return { status: 403, error: 'This quiz is not assigned to your difficulty level.' };
   }
   if (!isLive(quiz)) return { status: 404, error: 'Quiz not found.' };
   if (options.checkDue && quiz.dueDate && Date.now() > quiz.dueDate.getTime() + (options.dueGraceMs ?? 0)) {
@@ -519,7 +519,7 @@ export async function getTeacherAnalytics(): Promise<TeacherAnalytics> {
   await connectDB();
   const [attempts, students, graded, allQuizzes, allSubmissions, dueTasks] = await Promise.all([
     QuizAttempt.find().sort({ completedAt: -1 }).limit(5000).lean(),
-    UserModel.find({ role: 'STUDENT' }).select('fullName section classSection').limit(2000).lean(),
+    UserModel.find({ role: 'STUDENT' }).select('fullName difficulty').limit(2000).lean(),
     Submission.find({ status: 'GRADED' }).select('taskId studentId grade').limit(10000).lean(),
     Quiz.find().select('gradeLevel difficulty dueDate').lean(),
     Submission.find().select('taskId studentId').limit(20000).lean(),
@@ -591,7 +591,6 @@ export async function getTeacherAnalytics(): Promise<TeacherAnalytics> {
     const id = String(student._id);
     const mine = attempts.filter((attempt) => String(attempt.studentId) === id);
     const work = graded.filter((submission) => String(submission.studentId) === id && totals.has(submission.taskId) && submission.grade !== undefined);
-    const section = student.section ?? '';
     const bestByQuiz = new Map<string, number>();
     const failsByQuiz = new Map<string, number>();
     for (const attempt of mine) {
@@ -600,7 +599,7 @@ export async function getTeacherAnalytics(): Promise<TeacherAnalytics> {
       if (attempt.percentageScore < PASSING_PERCENT) failsByQuiz.set(key, (failsByQuiz.get(key) ?? 0) + 1);
     }
     const tiers: TierProgress[] = QUIZ_DIFFICULTIES.map((difficulty) => {
-      const inTier = allQuizzes.filter((quiz) => quiz.difficulty === difficulty && matchesGrade(quiz.gradeLevel, section));
+      const inTier = allQuizzes.filter((quiz) => quiz.difficulty === difficulty);
       const attempted = inTier.filter((quiz) => bestByQuiz.has(String(quiz._id))).length;
       const passed = inTier.filter((quiz) => (bestByQuiz.get(String(quiz._id)) ?? -1) >= PASSING_PERCENT).length;
       return {
@@ -614,20 +613,19 @@ export async function getTeacherAnalytics(): Promise<TeacherAnalytics> {
     const atRisk: string[] = [];
     for (const difficulty of QUIZ_DIFFICULTIES) {
       const failed = allQuizzes
-        .filter((quiz) => quiz.difficulty === difficulty && matchesGrade(quiz.gradeLevel, section))
+        .filter((quiz) => quiz.difficulty === difficulty)
         .reduce((sum, quiz) => sum + (failsByQuiz.get(String(quiz._id)) ?? 0) * ((bestByQuiz.get(String(quiz._id)) ?? 100) < PASSING_PERCENT ? 1 : 0), 0);
       if (failed >= 2) atRisk.push(`Failed ${DIFFICULTY_NAMES[difficulty]} quizzes ${failed} times without passing`);
     }
     const missedQuizzes = allQuizzes.filter(
-      (quiz) => quiz.dueDate && quiz.dueDate.getTime() < nowMs && matchesGrade(quiz.gradeLevel, section) && !bestByQuiz.has(String(quiz._id)),
+      (quiz) => quiz.dueDate && quiz.dueDate.getTime() < nowMs && quizVisibleToTier(quiz.difficulty, student.difficulty) && !bestByQuiz.has(String(quiz._id)),
     ).length;
-    const missedTasks = dueTasks.filter((task) => matchesGrade(task.gradeLevel, section) && !submittedKeys.has(`${String(task._id)}:${id}`)).length;
+    const missedTasks = dueTasks.filter((task) => !submittedKeys.has(`${String(task._id)}:${id}`)).length;
     if (missedQuizzes + missedTasks >= 2) atRisk.push(`Missed ${missedQuizzes + missedTasks} deadlines`);
     return {
       studentId: id,
       studentName: student.fullName,
-      section,
-      ...(student.classSection ? { classSection: student.classSection } : {}),
+      difficulty: toDifficulty(student.difficulty),
       tiers,
       atRisk,
       quizzesTaken: new Set(mine.map((attempt) => String(attempt.quizId))).size,

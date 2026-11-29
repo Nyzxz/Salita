@@ -12,6 +12,7 @@ import { TEACHERS, findTeacherByUsername } from '../data/teachers.data.js';
 import { findStudentByUsername } from '../data/students.store.js';
 import { connectDB } from '../config/db.js';
 import { User as UserModel, type UserDocument } from '../models/User.js';
+import { toDifficulty } from '../difficulty.js';
 import { checkLockout, clearedState, recordFailedAttempt } from './loginAttempts.js';
 import { recordIpFailure, throttleSecondsLeft } from './ipThrottle.js';
 import { CSRF_HEADER, CSRF_VALUE, SESSION_COOKIE, readCookie } from './cookies.js';
@@ -51,8 +52,7 @@ function toPublicUser(record: UserDocument): User {
     name: record.fullName,
     role: record.role,
     email: record.email,
-    ...(record.section ? { section: record.section } : {}),
-    ...(record.classSection ? { classSection: record.classSection } : {}),
+    ...(record.role === 'STUDENT' ? { difficulty: toDifficulty(record.difficulty) } : {}),
     mustChangePassword: record.mustChangePassword === true,
     ...(record.avatarVersion ? { avatarVersion: record.avatarVersion } : {}),
   };
@@ -93,7 +93,6 @@ async function migrateLegacyUser(request: LoginRequest): Promise<UserDocument | 
     email: legacy.email,
     password: legacy.password,
     role: 'STUDENT',
-    section: legacy.section,
     status: legacy.status,
     createdAt: new Date(legacy.createdAt),
   });
@@ -103,6 +102,8 @@ export type LoginOutcome =
   | { status: 'success'; session: AuthSession }
   /** Every credential problem looks the same: unknown user, wrong role, deactivated, wrong password, or locked. */
   | { status: 'invalid_credentials' }
+  /** The account exists for this role and is locked after repeated failures. */
+  | { status: 'locked'; retryAfterSeconds: number }
   /** Too many failures from one network address. Says nothing about any account. */
   | { status: 'rate_limited'; retryAfterSeconds: number };
 
@@ -120,7 +121,7 @@ async function burnPasswordCheck(password: string): Promise<void> {
  * Unknown username, wrong role, deactivated account, wrong password and a
  * locked account all produce the identical `invalid_credentials` outcome and
  * take about the same time, so neither the message nor the timing reveals which
- * usernames exist. The 3-attempt account lockout still applies silently;
+ * usernames exist. The one exception is the 3-attempt lockout, which is announced so a locked person knows to wait;
  * `ipThrottle` adds a per-network limit so one person can't lock many accounts.
  */
 export async function login(request: LoginRequest, clientIp?: string): Promise<LoginOutcome> {
@@ -152,9 +153,10 @@ export async function login(request: LoginRequest, clientIp?: string): Promise<L
   }
 
   const now = Date.now();
-  if (checkLockout(record, now).status === 'locked') {
+  const lock = checkLockout(record, now);
+  if (lock.status === 'locked') {
     await burnPasswordCheck(request.password);
-    return fail();
+    return { status: 'locked', retryAfterSeconds: lock.retryAfterSeconds };
   }
 
   if (!(await record.comparePassword(request.password))) {
@@ -162,6 +164,8 @@ export async function login(request: LoginRequest, clientIp?: string): Promise<L
     record.failedLoginAttempts = failure.nextState.failedLoginAttempts;
     record.lockedUntil = failure.nextState.lockedUntil ?? null;
     await record.save();
+    // The attempt that trips the lockout tells the person right away.
+    if (failure.status === 'locked') return { status: 'locked', retryAfterSeconds: failure.retryAfterSeconds };
     return fail();
   }
 

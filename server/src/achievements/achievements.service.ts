@@ -1,7 +1,7 @@
 import type { Achievements, Badge } from '../../../shared/src/types.js';
 import { connectDB } from '../config/db.js';
 import { DIFFICULTY_NAMES, PASSING_PERCENT, QUIZ_DIFFICULTIES } from '../difficulty.js';
-import { matchesGrade } from '../grades.js';
+import { quizVisibleToTier } from '../difficulty.js';
 import { Quiz } from '../models/Quiz.js';
 import { QuizAttempt } from '../models/QuizAttempt.js';
 import { Submission } from '../models/Submission.js';
@@ -31,12 +31,12 @@ export function computeStreaks(days: Iterable<number>, today: number): { current
   return { current, longest, activeToday: set.has(today) };
 }
 
-export async function getAchievements(student: { id: string; section?: string }): Promise<Achievements> {
+export async function getAchievements(student: { id: string; difficulty?: string }): Promise<Achievements> {
   await connectDB();
   const [attempts, submissions, quizzes] = await Promise.all([
     QuizAttempt.find({ studentId: student.id }).select('quizId percentageScore completedAt').limit(2000).lean(),
     Submission.find({ studentId: student.id }).select('submittedAt').limit(2000).lean(),
-    Quiz.find().select('gradeLevel difficulty').lean(),
+    Quiz.find().select('difficulty').lean(),
   ]);
   const days = [...attempts.map((a) => dayNumber(new Date(a.completedAt))), ...submissions.map((s) => dayNumber(new Date(s.submittedAt)))];
   const streak = computeStreaks(days, dayNumber(new Date()));
@@ -52,11 +52,11 @@ export async function getAchievements(student: { id: string; section?: string })
     { id: 'streak-7', title: 'Linggong lakas', description: 'Be active 7 days in a row.', earned: streak.longest >= 7 },
   ];
   for (const difficulty of QUIZ_DIFFICULTIES) {
-    const inTier = quizzes.filter((quiz) => quiz.difficulty === difficulty && matchesGrade(quiz.gradeLevel, student.section));
+    const inTier = quizzes.filter((quiz) => quiz.difficulty === difficulty && quizVisibleToTier(quiz.difficulty, student.difficulty));
     badges.push({
       id: `tier-${difficulty.toLowerCase()}`,
       title: `${DIFFICULTY_NAMES[difficulty]} cleared`,
-      description: `Pass every ${DIFFICULTY_NAMES[difficulty]} quiz for your grade (${PASSING_PERCENT}%+).`,
+      description: `Pass every ${DIFFICULTY_NAMES[difficulty]} quiz for your level (${PASSING_PERCENT}%+).`,
       earned: inTier.length > 0 && inTier.every((quiz) => (best.get(String(quiz._id)) ?? -1) >= PASSING_PERCENT),
     });
   }

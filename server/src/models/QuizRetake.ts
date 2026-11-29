@@ -1,4 +1,5 @@
 import mongoose, { type Document, type Model, type Types, Schema } from 'mongoose';
+import { signalOnWrite } from '../live/signals.js';
 
 /** One unused retake a teacher has unlocked for one student on one quiz. */
 export interface QuizRetakeDocument extends Document {
@@ -15,6 +16,8 @@ const quizRetakeSchema = new Schema<QuizRetakeDocument>({
 
 // Unlocking twice is the same as once; using the retake deletes the grant.
 quizRetakeSchema.index({ quizId: 1, studentId: 1 }, { unique: true });
+
+signalOnWrite(quizRetakeSchema as never, [], (doc) => (doc.studentId ? [`user:${String(doc.studentId)}`] : []));
 
 export const QuizRetake: Model<QuizRetakeDocument> =
   (mongoose.models.QuizRetake as Model<QuizRetakeDocument> | undefined) ??

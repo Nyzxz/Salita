@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { QuizAnalyticsItem, StudentProgressItem, TeacherAnalytics, TierStatus } from '@shared/types';
 import { DIFFICULTY_LABELS } from '@shared/types';
 import { fetchTeacherAnalytics } from '../../api/quizzes';
+import { useLiveRefresh } from '../../lib/live';
 import { downloadGradebook } from '../../api/admin';
 import { ApiRequestError, saveBlob } from '../../api/client';
 import { DashboardShell } from '../../components/layout/DashboardShell';
@@ -10,6 +11,7 @@ import { LoadingState } from '../../components/common/LoadingState';
 import { ErrorState } from '../../components/common/ErrorState';
 import { ChartIcon, DownloadIcon } from '../../components/common/icons';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { difficultyLabel } from '../../lib/difficulty';
 import { gradeLabel } from '../../components/ui/GradeSelect';
 
 const tone = (percent: number): string => (percent >= 75 ? 'bg-leaf' : percent >= 50 ? 'bg-gold' : 'bg-clay');
@@ -100,13 +102,13 @@ function StudentTable({ students }: { students: StudentProgressItem[] }) {
     <div className="table-wrap overflow-x-auto">
       <table className="data-table">
         <thead>
-          <tr><th>Student</th><th>Grade</th><th>Quizzes taken</th><th>Quiz average</th><th>Tasks graded</th><th>Task average</th><th>Levels passed (70%+)</th><th>Needs attention</th></tr>
+          <tr><th>Student</th><th>Difficulty</th><th>Quizzes taken</th><th>Quiz average</th><th>Tasks graded</th><th>Task average</th><th>Levels passed (70%+)</th><th>Needs attention</th></tr>
         </thead>
         <tbody>
           {students.map((student) => (
             <tr key={student.studentId}>
               <td className="font-medium text-parchment">{student.studentName}</td>
-              <td className="text-muted">{student.section || '—'}</td>
+              <td className="text-muted">{difficultyLabel(student.difficulty)}</td>
               <td className="text-muted">{student.quizzesTaken}</td>
               <td>{cell(student.quizAveragePercent)}</td>
               <td className="text-muted">{student.tasksGraded}</td>
@@ -137,6 +139,10 @@ export function AnalyticsPage() {
       .catch((cause: unknown) => setError(cause instanceof ApiRequestError ? cause.message : 'Could not load analytics.'));
   };
   useEffect(load, []);
+  // Quiz results and grades come in live.
+  useLiveRefresh(() => {
+    fetchTeacherAnalytics().then(setData).catch(() => undefined);
+  });
 
   const exportCsv = async () => {
     setIsExporting(true);

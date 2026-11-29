@@ -7,6 +7,7 @@ import { dashboardPathFor, homePathFor } from '../auth/routes';
 import { Brand } from '../components/common/Brand';
 import { BookIcon, ChartIcon, EyeIcon, EyeOffIcon, LockIcon, QuizIcon, UserIcon } from '../components/common/icons';
 import { Notice } from '../components/ui/Notice';
+import { LockedDialog } from '../components/auth/LockedDialog';
 
 const ROLES: { id: UserRole; label: string; hint: string }[] = [
   { id: 'STUDENT', label: 'Student', hint: 'Learn words, take quizzes, submit work.' },
@@ -24,6 +25,7 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [locked, setLocked] = useState(false);
   const roleIndex = ROLES.findIndex((item) => item.id === role);
 
   if (!isRestoring && session) {
@@ -49,6 +51,12 @@ export function LoginPage() {
       const from = (location.state as { from?: string } | null)?.from;
       navigate(from?.startsWith(home) ? from : home, { replace: true });
     } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 423) {
+        setLocked(true);
+        setPassword('');
+        setIsSubmitting(false);
+        return;
+      }
       setError(err instanceof ApiRequestError ? err.message : 'Something went wrong. Try again.');
       setIsSubmitting(false);
     }
@@ -213,6 +221,7 @@ export function LoginPage() {
           </p>
         </div>
       </main>
+    {locked && <LockedDialog onClose={() => setLocked(false)} />}
     </div>
   );
 }

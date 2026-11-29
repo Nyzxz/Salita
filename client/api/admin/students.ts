@@ -10,7 +10,7 @@ import {
   parseImportStudentsRequest,
 } from '../../../server/src/admin/students.service.js';
 import { createSection, deleteSection, listSections, parseCreateSectionRequest } from '../../../server/src/admin/sections.service.js';
-import { isGradeLevel } from '../../../server/src/grades.js';
+import { isDifficulty } from '../../../server/src/difficulty.js';
 import { parsePageRequest, queryString } from '../../../server/src/pagination.js';
 
 // Vercel equivalent of GET/POST /api/admin/students in server/src/routes/admin.routes.ts.
@@ -69,15 +69,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
   if (req.method === 'GET') {
     const paging = parsePageRequest(req.query);
-    const section = queryString(req.query, 'section', 20);
-    const classSection = queryString(req.query, 'classSection', 40);
+    const difficulty = queryString(req.query, 'difficulty', 20);
     const status = queryString(req.query, 'status', 10);
     const { items, total } = await getAllStudents({
       skip: paging.skip,
       limit: paging.limit,
       q: queryString(req.query, 'q', 80),
-      ...(section && isGradeLevel(section) ? { section } : {}),
-      ...(classSection ? { classSection } : {}),
+      ...(difficulty && isDifficulty(difficulty) ? { difficulty } : {}),
       ...(status === 'ACTIVE' || status === 'INACTIVE' ? { status } : {}),
     });
     const body: ApiResponse<StudentAccount[]> = {

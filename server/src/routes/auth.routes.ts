@@ -64,12 +64,13 @@ authRouter.get('/me', requireAuthAllowingPasswordChange(), async (req, res, next
       req.on('close', () => {
         closed = true;
       });
-      await streamNotificationEvents((res.locals.user as User).id, {
+      const lastEventId = req.headers['last-event-id'];
+      await streamNotificationEvents(res.locals.user as User, {
         write: (chunk) => {
           res.write(chunk);
         },
         isClosed: () => closed,
-      });
+      }, { lastEventId: typeof lastEventId === 'string' ? lastEventId : undefined });
       res.end();
       return;
     }

@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import mongoose, { type Document, type Model, Schema } from 'mongoose';
 import type { UserRole } from '../../../shared/src/types.js';
+import { signalOnWrite } from '../live/signals.js';
 
 export type AccountStatus = 'ACTIVE' | 'INACTIVE';
 
@@ -10,8 +11,8 @@ export interface UserDocument extends Document {
   email: string;
   password: string;
   role: UserRole;
-  section?: string;
-  classSection?: string;
+  /** Difficulty tier set by the teacher; a missing value means EASY. */
+  difficulty?: string;
   avatarVersion?: number;
   status: AccountStatus;
   createdAt: Date;
@@ -30,8 +31,7 @@ const userSchema = new Schema<UserDocument>(
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     password: { type: String, required: true, minlength: 6 },
     role: { type: String, enum: ['STUDENT', 'TEACHER'], required: true },
-    section: { type: String, trim: true },
-    classSection: { type: String, trim: true, maxlength: 40 },
+    difficulty: { type: String, enum: ['EASY', 'MEDIUM', 'INTERMEDIATE', 'HARD'], default: 'EASY' },
     avatarVersion: { type: Number },
     status: { type: String, enum: ['ACTIVE', 'INACTIVE'], default: 'ACTIVE', required: true },
     failedLoginAttempts: { type: Number, default: 0, required: true },
@@ -50,6 +50,8 @@ userSchema.pre('save', async function () {
 userSchema.methods.comparePassword = function (candidatePassword: string): Promise<boolean> {
   return bcrypt.compare(candidatePassword, this.password);
 };
+
+signalOnWrite(userSchema as never, ['users'], (doc) => (doc._id ? [`user:${String(doc._id)}`] : []));
 
 export const User: Model<UserDocument> =
   (mongoose.models.User as Model<UserDocument> | undefined) ??

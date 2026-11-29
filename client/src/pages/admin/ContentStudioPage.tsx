@@ -31,6 +31,7 @@ import {
   updateLecture,
 } from '../../api/content';
 import { fetchTasks } from '../../api/tasks';
+import { useLiveRefresh } from '../../lib/live';
 import { DashboardShell } from '../../components/layout/DashboardShell';
 import { BackLink } from '../../components/layout/BackLink';
 import { BookIcon, EditIcon, PlusIcon, QuizIcon, TargetIcon, TrashIcon } from '../../components/common/icons';
@@ -329,6 +330,7 @@ function QuizBuilder() {
   }, []);
 
   useEffect(reload, [reload]);
+  useLiveRefresh(reload);
 
   const reset = () => {
     setEditingId(null);
@@ -648,6 +650,7 @@ function LectureBuilder() {
       .finally(() => setIsLoading(false));
   }, []);
   useEffect(reload, [reload]);
+  useLiveRefresh(reload);
 
   const reset = () => {
     setEditingId(null);
@@ -753,6 +756,7 @@ function ActivityTaskBuilder() {
       .finally(() => setIsLoading(false));
   }, []);
   useEffect(reload, [reload]);
+  useLiveRefresh(reload);
 
   const reset = () => {
     setEditingId(null);

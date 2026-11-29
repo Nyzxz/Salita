@@ -1,5 +1,6 @@
 import mongoose, { type Document, type Model, type Types, Schema } from 'mongoose';
 import type { Category, TaskType } from '../../../shared/src/types.js';
+import { signalOnWrite } from '../live/signals.js';
 
 export type LearningContentType = 'LECTURE' | TaskType;
 
@@ -55,6 +56,8 @@ const learningContentSchema = new Schema<LearningContentDocument>(
 );
 
 learningContentSchema.index({ type: 1, createdAt: -1 });
+
+signalOnWrite(learningContentSchema as never, ['content']);
 
 export const LearningContent: Model<LearningContentDocument> =
   (mongoose.models.LearningContent as Model<LearningContentDocument> | undefined) ??

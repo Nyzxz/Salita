@@ -11,7 +11,7 @@ import type { AuthSession, LoginRequest, User } from '@shared/types';
 import { fetchCurrentUser, loginRequest, logoutRequest } from '../api/auth';
 import { ApiRequestError, onUnauthorized } from '../api/client';
 import { resetStudentBootstrap, startStudentBootstrap, takeBootstrap } from '../lib/bootstrap';
-import { startLive, stopLive } from '../lib/live';
+import { onLive, startLive, stopLive } from '../lib/live';
 
 /**
  * The real session token lives in an httpOnly cookie that scripts cannot read, so
@@ -131,6 +131,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!signedIn) return undefined;
     startLive();
     return () => stopLive();
+  }, [signedIn]);
+
+  // Profile changes made by a teacher (such as a new difficulty) show up without a refresh.
+  useEffect(() => {
+    if (!signedIn) return undefined;
+    return onLive(() => {
+      fetchCurrentUser()
+        .then((user) => {
+          setSession((current) => {
+            if (!current || JSON.stringify(current.user) === JSON.stringify(user)) return current;
+            const next = { ...current, user };
+            writeHint(next);
+            return next;
+          });
+        })
+        .catch(() => undefined);
+    });
   }, [signedIn]);
 
   // If the server stops accepting the cookie (expired, deactivated, password changed elsewhere), sign out here too.

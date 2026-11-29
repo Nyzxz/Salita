@@ -12,7 +12,7 @@ import {
   removeStudent,
 } from '../admin/students.service.js';
 import { createSection, deleteSection, listSections, parseCreateSectionRequest } from '../admin/sections.service.js';
-import { isGradeLevel } from '../grades.js';
+import { isDifficulty } from '../difficulty.js';
 import { parsePageRequest, queryString } from '../pagination.js';
 import { ApiError } from '../middleware/errorHandler.js';
 import { requireAuth } from '../middleware/requireAuth.js';
@@ -72,15 +72,13 @@ adminRouter.get('/students', async (req, res, next) => {
       return;
     }
     const paging = parsePageRequest(req.query);
-    const section = queryString(req.query, 'section', 20);
-    const classSection = queryString(req.query, 'classSection', 40);
+    const difficulty = queryString(req.query, 'difficulty', 20);
     const status = queryString(req.query, 'status', 10);
     const { items, total } = await getAllStudents({
       skip: paging.skip,
       limit: paging.limit,
       q: queryString(req.query, 'q', 80),
-      ...(section && isGradeLevel(section) ? { section } : {}),
-      ...(classSection ? { classSection } : {}),
+      ...(difficulty && isDifficulty(difficulty) ? { difficulty } : {}),
       ...(status === 'ACTIVE' || status === 'INACTIVE' ? { status } : {}),
     });
     const body: ApiResponse<StudentAccount[]> = {

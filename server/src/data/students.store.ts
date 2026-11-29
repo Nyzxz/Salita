@@ -1,7 +1,8 @@
-import type { StudentAccount } from '../../../shared/src/types.js';
+import type { QuizDifficulty, StudentAccount } from '../../../shared/src/types.js';
 
 export interface StudentRecord extends Omit<StudentAccount, 'mustChangePassword'> {
   password: string;
+  section: string;
 }
 
 export interface CreateStudentInput {
@@ -10,12 +11,14 @@ export interface CreateStudentInput {
   email: string;
   password: string;
   section: string;
+  difficulty?: QuizDifficulty;
 }
 
 export interface UpdateStudentInput {
   fullName?: string;
   email?: string;
   section?: string;
+  difficulty?: QuizDifficulty;
   status?: StudentAccount['status'];
   password?: string;
 }
@@ -41,6 +44,7 @@ export const STUDENTS: StudentRecord[] = devStudentPassword
         username: 'maria',
         email: 'maria@example.com',
         section: 'Grade 10 - Rizal',
+        difficulty: 'EASY',
         createdAt: '2026-01-10T00:00:00.000Z',
         status: 'ACTIVE',
         password: devStudentPassword,
@@ -51,6 +55,7 @@ export const STUDENTS: StudentRecord[] = devStudentPassword
         username: 'jun',
         email: 'jun@example.com',
         section: 'Grade 10 - Bonifacio',
+        difficulty: 'EASY',
         createdAt: '2026-01-12T00:00:00.000Z',
         status: 'ACTIVE',
         password: devStudentPassword,
@@ -84,6 +89,7 @@ export function createStudent(input: CreateStudentInput): StudentRecord {
     username: input.username,
     email: input.email,
     section: input.section,
+    difficulty: input.difficulty ?? 'EASY',
     createdAt: new Date().toISOString(),
     status: 'ACTIVE',
     password: input.password,

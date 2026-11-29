@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { LectureRecord } from '@shared/types';
 import { useAuth } from '../../auth/AuthContext';
 import { fetchLectures } from '../../api/content';
+import { useLiveRefresh } from '../../lib/live';
 import { ApiRequestError } from '../../api/client';
 import { loadString, loadStringSet, saveString, saveStringSet } from '../../lib/localSet';
 import { BookIcon, CheckIcon } from '../common/icons';
@@ -39,6 +40,11 @@ export function AuthoredLectures() {
       });
     return () => { active = false; };
   }, [session?.token]);
+
+  // New or edited lectures appear without a refresh.
+  useLiveRefresh(() => {
+    fetchLectures(session?.token ?? '').then(setLectures).catch(() => undefined);
+  });
 
   const openJourney = (id: string) => {
     setOpenId(id);

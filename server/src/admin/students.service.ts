@@ -1,11 +1,11 @@
 import { randomInt } from 'node:crypto';
 import type {
   CreateStudentRequest,
-  GradeLevel,
   ImportStudentResult,
   ImportStudentRow,
   StudentAccount,
   UpdateStudentRequest,
+  QuizDifficulty,
 } from '../../../shared/src/types.js';
 import { connectDB } from '../config/db.js';
 import { csvRow } from '../csv.js';
@@ -16,8 +16,7 @@ import { Attachment } from '../models/Attachment.js';
 import { LearningContent } from '../models/LearningContent.js';
 import { TASKS } from '../data/tasks.data.js';
 import { escapeRegExp } from '../pagination.js';
-import { sectionExists } from './sections.service.js';
-import { isGradeLevel } from '../grades.js';
+import { isDifficulty } from '../difficulty.js';
 import { QuizAttempt } from '../models/QuizAttempt.js';
 import { Submission } from '../models/Submission.js';
 import { User as UserModel, type UserDocument } from '../models/User.js';
@@ -29,14 +28,13 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** Checks the create-student request body's shape without trusting it. */
 export function parseCreateStudentRequest(body: unknown): CreateStudentRequest | null {
   if (typeof body !== 'object' || body === null) return null;
-  const { fullName, username, email, password, section, classSection } = body as Record<string, unknown>;
-  if (classSection !== undefined && (typeof classSection !== 'string' || classSection.trim().length > 40)) return null;
+  const { fullName, username, email, password, difficulty } = body as Record<string, unknown>;
+  if (difficulty !== undefined && !isDifficulty(difficulty)) return null;
   if (
     typeof fullName !== 'string' ||
     typeof username !== 'string' ||
     typeof email !== 'string' ||
-    typeof password !== 'string' ||
-    typeof section !== 'string'
+    typeof password !== 'string'
   ) {
     return null;
   }
@@ -45,29 +43,22 @@ export function parseCreateStudentRequest(body: unknown): CreateStudentRequest |
     username: username.trim(),
     email: email.trim(),
     password,
-    section: section.trim(),
   };
   if (
     Object.values(trimmed).some((v) => v.length === 0) ||
     trimmed.fullName.length > 120 ||
     !/^[a-zA-Z0-9._-]{3,40}$/.test(trimmed.username) ||
     trimmed.email.length > 254 ||
-    trimmed.password.length > 128 ||
-    !isGradeLevel(trimmed.section)
+    trimmed.password.length > 128
   ) return null;
-  const className = typeof classSection === 'string' ? classSection.trim() : '';
-  return { ...(trimmed as CreateStudentRequest), ...(className ? { classSection: className } : {}) };
+  return { ...trimmed, ...(difficulty ? { difficulty: difficulty as QuizDifficulty } : {}) };
 }
 
 /** Checks the update-student request body's shape. Every field is optional. */
 export function parseUpdateStudentRequest(body: unknown): UpdateStudentRequest | null {
   if (typeof body !== 'object' || body === null) return null;
-  const { fullName, email, section, classSection, status, password } = body as Record<string, unknown>;
+  const { fullName, email, difficulty, status, password } = body as Record<string, unknown>;
   const result: UpdateStudentRequest = {};
-  if (classSection !== undefined) {
-    if (typeof classSection !== 'string' || classSection.trim().length > 40) return null;
-    result.classSection = classSection.trim();
-  }
 
   if (fullName !== undefined) {
     if (typeof fullName !== 'string' || fullName.trim().length === 0 || fullName.trim().length > 120) return null;
@@ -77,9 +68,9 @@ export function parseUpdateStudentRequest(body: unknown): UpdateStudentRequest |
     if (typeof email !== 'string' || email.trim().length === 0 || email.trim().length > 254) return null;
     result.email = email.trim();
   }
-  if (section !== undefined) {
-    if (typeof section !== 'string' || !isGradeLevel(section.trim())) return null;
-    result.section = section.trim() as GradeLevel;
+  if (difficulty !== undefined) {
+    if (!isDifficulty(difficulty)) return null;
+    result.difficulty = difficulty;
   }
   if (status !== undefined) {
     if (status !== 'ACTIVE' && status !== 'INACTIVE') return null;
@@ -99,8 +90,7 @@ function toStudentAccount(record: UserDocument): StudentAccount {
     fullName: record.fullName,
     username: record.username,
     email: record.email,
-    section: record.section ?? '',
-    ...(record.classSection ? { classSection: record.classSection } : {}),
+    difficulty: isDifficulty(record.difficulty) ? record.difficulty : 'EASY',
     createdAt: record.createdAt.toISOString(),
     status: record.status,
     mustChangePassword: record.mustChangePassword === true,
@@ -116,8 +106,7 @@ export interface StudentFilters {
   limit?: number;
   /** Case-insensitive match on name, username or email. */
   q?: string;
-  section?: GradeLevel;
-  classSection?: string;
+  difficulty?: QuizDifficulty;
   status?: StudentAccount['status'];
 }
 
@@ -129,8 +118,8 @@ export interface StudentPage {
 export async function getAllStudents(filters: StudentFilters = {}): Promise<StudentPage> {
   await connectDB();
   const query: Record<string, unknown> = { role: 'STUDENT' };
-  if (filters.section) query.section = filters.section;
-  if (filters.classSection) query.classSection = filters.classSection;
+  if (filters.difficulty === 'EASY') query.difficulty = { $in: ['EASY', null] };
+  else if (filters.difficulty) query.difficulty = filters.difficulty;
   if (filters.status) query.status = filters.status;
   if (filters.q) {
     const pattern = new RegExp(escapeRegExp(filters.q), 'i');
@@ -155,9 +144,6 @@ export async function addStudent(
   if (!EMAIL_PATTERN.test(request.email)) {
     return { ok: false, status: 400, error: 'Enter a valid email address.' };
   }
-  if (request.classSection && !(await sectionExists(request.section, request.classSection))) {
-    return { ok: false, status: 400, error: `${request.section} has no section called “${request.classSection}”. Add it under Sections first.` };
-  }
   const existing = await UserModel.exists({ username: request.username.toLowerCase() });
   if (existing) {
     return { ok: false, status: 409, error: `Username "${request.username}" is already taken.` };
@@ -170,8 +156,7 @@ export async function addStudent(
       email: request.email.toLowerCase(),
       password: request.password,
       role: 'STUDENT',
-      section: request.section,
-      ...(request.classSection ? { classSection: request.classSection } : {}),
+      difficulty: request.difficulty ?? 'EASY',
       // The teacher hands over a default password; the student must replace it at first sign-in.
       mustChangePassword: true,
     });
@@ -203,18 +188,7 @@ export async function editStudent(
 
     if (patch.fullName !== undefined) record.fullName = patch.fullName;
     if (patch.email !== undefined) record.email = patch.email.toLowerCase();
-    if (patch.section !== undefined) record.section = patch.section;
-    // A section belongs to one grade: moving grades drops it unless a matching one is chosen.
-    if (patch.section !== undefined && patch.classSection === undefined) record.classSection = undefined;
-    if (patch.classSection !== undefined) {
-      if (patch.classSection === '') {
-        record.classSection = undefined;
-      } else if (await sectionExists(record.section ?? '', patch.classSection)) {
-        record.classSection = patch.classSection;
-      } else {
-        return { ok: false, status: 400, error: `${record.section} has no section called “${patch.classSection}”.` };
-      }
-    }
+    if (patch.difficulty !== undefined) record.difficulty = patch.difficulty;
     if (patch.status !== undefined) {
       record.status = patch.status;
       // Reactivating an account also lifts any sign-in lockout.
@@ -293,14 +267,13 @@ export function parseImportStudentsRequest(body: unknown): ImportStudentRow[] | 
   const rows: ImportStudentRow[] = [];
   for (const item of students) {
     if (typeof item !== 'object' || item === null) return null;
-    const { fullName, username, email, section, classSection } = item as Record<string, unknown>;
+    const { fullName, username, email, difficulty } = item as Record<string, unknown>;
     // Rows that don't pass the normal rules are reported per row rather than failing the whole batch.
     rows.push({
       fullName: typeof fullName === 'string' ? fullName : '',
       username: typeof username === 'string' ? username : '',
       email: typeof email === 'string' ? email : '',
-      section: (typeof section === 'string' ? section : '') as GradeLevel,
-      ...(typeof classSection === 'string' && classSection.trim() ? { classSection: classSection.trim() } : {}),
+      ...(isDifficulty(difficulty) ? { difficulty } : {}),
     });
   }
   return rows;
@@ -316,7 +289,7 @@ export async function importStudents(rows: ImportStudentRow[]): Promise<ImportSt
       results.push({
         username: row.username,
         status: 'skipped',
-        reason: 'Check the name, username (3–40 letters, numbers . _ -), email and grade (Grade 7–12).',
+        reason: 'Check the name, username (3–40 letters, numbers . _ -), and email.',
       });
       continue;
     }
@@ -338,7 +311,7 @@ export async function importStudents(rows: ImportStudentRow[]): Promise<ImportSt
 export async function buildGradebookCsv(): Promise<string> {
   await connectDB();
   const [students, tasks, quizzes, submissions, attempts] = await Promise.all([
-    UserModel.find({ role: 'STUDENT' }).sort({ section: 1, fullName: 1 }).limit(2000).lean(),
+    UserModel.find({ role: 'STUDENT' }).sort({ fullName: 1 }).limit(2000).lean(),
     LearningContent.find({ type: { $in: ['ACTIVITY', 'PERFORMANCE_TASK'] } }).sort({ createdAt: 1 }).limit(200).lean(),
     Quiz.find().sort({ createdAt: 1 }).limit(200).select('title').lean(),
     Submission.find({ status: 'GRADED' }).select('taskId studentId grade').lean(),
@@ -363,8 +336,7 @@ export async function buildGradebookCsv(): Promise<string> {
     csvRow([
       'Full name',
       'Username',
-      'Grade',
-      'Section',
+      'Difficulty',
       ...taskColumns.map((task) => `${task.title} (/${task.points})`),
       ...quizzes.map((quiz) => `Quiz: ${quiz.title} (best %)`),
     ]),
@@ -375,8 +347,7 @@ export async function buildGradebookCsv(): Promise<string> {
       csvRow([
         student.fullName,
         student.username,
-        student.section ?? '',
-        student.classSection ?? '',
+        student.difficulty ?? 'EASY',
         ...taskColumns.map((task) => grades.get(`${task.id}:${id}`) ?? ''),
         ...quizzes.map((quiz) => best.get(`${String(quiz._id)}:${id}`) ?? ''),
       ]),

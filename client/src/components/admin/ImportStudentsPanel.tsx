@@ -15,8 +15,8 @@ interface ImportStudentsPanelProps {
 }
 
 const TEMPLATE = [
-  ['full name', 'username', 'email', 'grade'],
-  ['Ana Reyes', 'ana.reyes', 'ana@example.com', 'Grade 9'],
+  ['full name', 'username', 'email', 'difficulty'],
+  ['Ana Reyes', 'ana.reyes', 'ana@example.com', 'Easy'],
 ];
 
 export function ImportStudentsPanel({ onImported }: ImportStudentsPanelProps) {
@@ -85,7 +85,7 @@ export function ImportStudentsPanel({ onImported }: ImportStudentsPanelProps) {
     <section aria-labelledby="import-heading" className="surface p-6">
       <h2 id="import-heading" className="text-xl font-semibold text-parchment">Import from CSV</h2>
       <p className="mt-1 text-sm text-muted">
-        Add a whole class at once. Columns: full name, username, email, grade. Each student gets a default password they
+        Add a whole class at once. Columns: full name, username, email, difficulty (optional, Easy by default). Each student gets a default password they
         must change at first sign-in.
       </p>
 
