@@ -1,6 +1,5 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
-import type { CreateStudentRequest, QuizDifficulty } from '@shared/types';
-import { DIFFICULTY_CHOICES } from '../../lib/difficulty';
+import type { CreateStudentRequest } from '@shared/types';
 import { generateDefaultPassword } from '../../lib/passwordRules';
 import { CheckIcon, RefreshIcon } from '../common/icons';
 import { Notice } from '../ui/Notice';
@@ -15,10 +14,9 @@ interface Draft {
   fullName: string;
   username: string;
   email: string;
-  difficulty: QuizDifficulty;
 }
 
-const EMPTY: Draft = { fullName: '', username: '', email: '', difficulty: 'EASY' };
+const EMPTY: Draft = { fullName: '', username: '', email: '' };
 
 export function CreateStudentForm({ onSubmit, isSaving, error }: CreateStudentFormProps) {
   const [form, setForm] = useState<Draft>(EMPTY);
@@ -61,7 +59,6 @@ export function CreateStudentForm({ onSubmit, isSaving, error }: CreateStudentFo
         fullName: form.fullName,
         username: form.username,
         email: form.email,
-        difficulty: form.difficulty,
         password,
       });
       setForm(EMPTY);
@@ -119,16 +116,7 @@ export function CreateStudentForm({ onSubmit, isSaving, error }: CreateStudentFo
         </p>
       </div>
 
-      <label className="block">
-        <span className="field-label">Difficulty</span>
-        <select value={form.difficulty} onChange={update('difficulty')} className="field">
-          {DIFFICULTY_CHOICES.map((choice) => (
-            <option key={choice.value} value={choice.value}>
-              {choice.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      <p className="text-xs text-muted">New students start on Easy and move up automatically as they pass quizzes.</p>
 
       {error && <Notice tone="error">{error}</Notice>}
 

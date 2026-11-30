@@ -5,6 +5,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { difficultyLabel } from '../../lib/difficulty';
 import { AvatarUploader } from './AvatarUploader';
 import { PageIntro } from '../ui/PageIntro';
+import { AchievementsPanel } from '../student/AchievementsPanel';
 import { Notice } from '../ui/Notice';
 
 export function ProfileSection() {
@@ -94,6 +95,8 @@ export function ProfileSection() {
         </form>
 
       </div>
+
+      <AchievementsPanel />
     </section>
   );
 }

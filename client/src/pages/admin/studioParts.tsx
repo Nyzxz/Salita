@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { PublishingFields } from '@shared/types';
 import { Field } from './studioField';
+import { DateTimePicker } from '../../components/ui/DateTimePicker';
 
 export type PublishMode = 'now' | 'draft' | 'schedule';
 
@@ -70,7 +71,7 @@ export function PublishControls({ state }: { state: ReturnType<typeof usePublish
       <p className="text-xs text-muted">{options.find((option) => option.id === state.mode)?.hint}</p>
       {state.mode === 'schedule' && (
         <Field label="Show to students on">
-          <input type="datetime-local" required value={state.at} onChange={(event) => state.setAt(event.target.value)} className="field" />
+          <DateTimePicker required value={state.at} onChange={state.setAt} ariaLabel="Show to students on" />
         </Field>
       )}
     </fieldset>

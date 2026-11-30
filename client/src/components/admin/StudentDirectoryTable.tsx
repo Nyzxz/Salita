@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { formatDate } from '../../lib/dates';
-import type { QuizDifficulty, StudentAccount } from '@shared/types';
-import { DIFFICULTY_CHOICES } from '../../lib/difficulty';
+import type { StudentAccount } from '@shared/types';
+import { difficultyLabel } from '../../lib/difficulty';
 import { Avatar } from '../common/Avatar';
 import { TrashIcon, UsersIcon } from '../common/icons';
 import { generateDefaultPassword } from '../../lib/passwordRules';
@@ -12,7 +12,6 @@ interface StudentDirectoryTableProps {
   pendingActionId: string | null;
   onToggleStatus: (student: StudentAccount) => void;
   onResetPassword: (student: StudentAccount, newPassword: string) => void;
-  onChangeDifficulty: (student: StudentAccount, difficulty: QuizDifficulty) => void;
   onDelete: (student: StudentAccount) => void;
 }
 
@@ -21,7 +20,6 @@ export function StudentDirectoryTable({
   pendingActionId,
   onToggleStatus,
   onResetPassword,
-  onChangeDifficulty,
   onDelete,
 }: StudentDirectoryTableProps) {
   const [resettingId, setResettingId] = useState<string | null>(null);
@@ -70,21 +68,7 @@ export function StudentDirectoryTable({
                     </div>
                   </div>
                 </td>
-                <td className="whitespace-nowrap">
-                  <select
-                    value={student.difficulty}
-                    disabled={isPending}
-                    onChange={(event) => onChangeDifficulty(student, event.target.value as QuizDifficulty)}
-                    aria-label={`Difficulty for ${student.fullName}`}
-                    className="field w-36 py-1.5 text-xs"
-                  >
-                    {DIFFICULTY_CHOICES.map((choice) => (
-                      <option key={choice.value} value={choice.value}>
-                        {choice.label}
-                      </option>
-                    ))}
-                  </select>
-                </td>
+                <td className="whitespace-nowrap"><span className="badge-gold">{difficultyLabel(student.difficulty)}</span></td>
                 <td className="whitespace-nowrap text-muted">{formatDate(student.createdAt)}</td>
                 <td>
                   <div className="flex flex-col items-start gap-1.5">

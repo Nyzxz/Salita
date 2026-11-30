@@ -16,7 +16,7 @@ import { Attachment } from '../models/Attachment.js';
 import { LearningContent } from '../models/LearningContent.js';
 import { TASKS } from '../data/tasks.data.js';
 import { escapeRegExp } from '../pagination.js';
-import { isDifficulty } from '../difficulty.js';
+import { toDifficulty } from '../difficulty.js';
 import { QuizAttempt } from '../models/QuizAttempt.js';
 import { Submission } from '../models/Submission.js';
 import { User as UserModel, type UserDocument } from '../models/User.js';
@@ -28,8 +28,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** Checks the create-student request body's shape without trusting it. */
 export function parseCreateStudentRequest(body: unknown): CreateStudentRequest | null {
   if (typeof body !== 'object' || body === null) return null;
-  const { fullName, username, email, password, difficulty } = body as Record<string, unknown>;
-  if (difficulty !== undefined && !isDifficulty(difficulty)) return null;
+  const { fullName, username, email, password } = body as Record<string, unknown>;
   if (
     typeof fullName !== 'string' ||
     typeof username !== 'string' ||
@@ -51,13 +50,14 @@ export function parseCreateStudentRequest(body: unknown): CreateStudentRequest |
     trimmed.email.length > 254 ||
     trimmed.password.length > 128
   ) return null;
-  return { ...trimmed, ...(difficulty ? { difficulty: difficulty as QuizDifficulty } : {}) };
+  // Difficulty is never set by hand: every student starts on Easy and moves up on their results.
+  return trimmed;
 }
 
 /** Checks the update-student request body's shape. Every field is optional. */
 export function parseUpdateStudentRequest(body: unknown): UpdateStudentRequest | null {
   if (typeof body !== 'object' || body === null) return null;
-  const { fullName, email, difficulty, status, password } = body as Record<string, unknown>;
+  const { fullName, email, status, password } = body as Record<string, unknown>;
   const result: UpdateStudentRequest = {};
 
   if (fullName !== undefined) {
@@ -67,10 +67,6 @@ export function parseUpdateStudentRequest(body: unknown): UpdateStudentRequest |
   if (email !== undefined) {
     if (typeof email !== 'string' || email.trim().length === 0 || email.trim().length > 254) return null;
     result.email = email.trim();
-  }
-  if (difficulty !== undefined) {
-    if (!isDifficulty(difficulty)) return null;
-    result.difficulty = difficulty;
   }
   if (status !== undefined) {
     if (status !== 'ACTIVE' && status !== 'INACTIVE') return null;
@@ -90,7 +86,7 @@ function toStudentAccount(record: UserDocument): StudentAccount {
     fullName: record.fullName,
     username: record.username,
     email: record.email,
-    difficulty: isDifficulty(record.difficulty) ? record.difficulty : 'EASY',
+    difficulty: toDifficulty(record.difficulty),
     createdAt: record.createdAt.toISOString(),
     status: record.status,
     mustChangePassword: record.mustChangePassword === true,
@@ -119,6 +115,7 @@ export async function getAllStudents(filters: StudentFilters = {}): Promise<Stud
   await connectDB();
   const query: Record<string, unknown> = { role: 'STUDENT' };
   if (filters.difficulty === 'EASY') query.difficulty = { $in: ['EASY', null] };
+  else if (filters.difficulty === 'MEDIUM') query.difficulty = { $in: ['MEDIUM', 'INTERMEDIATE'] };
   else if (filters.difficulty) query.difficulty = filters.difficulty;
   if (filters.status) query.status = filters.status;
   if (filters.q) {
@@ -156,7 +153,7 @@ export async function addStudent(
       email: request.email.toLowerCase(),
       password: request.password,
       role: 'STUDENT',
-      difficulty: request.difficulty ?? 'EASY',
+      difficulty: 'EASY',
       // The teacher hands over a default password; the student must replace it at first sign-in.
       mustChangePassword: true,
     });
@@ -188,7 +185,6 @@ export async function editStudent(
 
     if (patch.fullName !== undefined) record.fullName = patch.fullName;
     if (patch.email !== undefined) record.email = patch.email.toLowerCase();
-    if (patch.difficulty !== undefined) record.difficulty = patch.difficulty;
     if (patch.status !== undefined) {
       record.status = patch.status;
       // Reactivating an account also lifts any sign-in lockout.
@@ -267,13 +263,12 @@ export function parseImportStudentsRequest(body: unknown): ImportStudentRow[] | 
   const rows: ImportStudentRow[] = [];
   for (const item of students) {
     if (typeof item !== 'object' || item === null) return null;
-    const { fullName, username, email, difficulty } = item as Record<string, unknown>;
+    const { fullName, username, email } = item as Record<string, unknown>;
     // Rows that don't pass the normal rules are reported per row rather than failing the whole batch.
     rows.push({
       fullName: typeof fullName === 'string' ? fullName : '',
       username: typeof username === 'string' ? username : '',
       email: typeof email === 'string' ? email : '',
-      ...(isDifficulty(difficulty) ? { difficulty } : {}),
     });
   }
   return rows;

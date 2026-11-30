@@ -9,8 +9,8 @@ import { BookIcon, CheckIcon } from '../common/icons';
 import { EmptyState } from '../ui/EmptyState';
 import { Notice } from '../ui/Notice';
 import { PageIntro } from '../ui/PageIntro';
-import { gradeLabel } from '../ui/GradeSelect';
-import { addXp, getXp, levelFor } from '../../lib/xp';
+import { gradeLabel } from '../../lib/difficulty';
+import { addXp } from '../../lib/xp';
 import { LectureJourney } from './LectureJourney';
 
 /** About 200 words a minute, never less than one minute. */
@@ -29,7 +29,6 @@ export function AuthoredLectures() {
   const [read, setRead] = useState<Set<string>>(() => loadStringSet(readKey));
   const [lastId, setLastId] = useState<string | null>(() => loadString(lastKey));
   const [openId, setOpenId] = useState<string | null>(null);
-  const [xp, setXp] = useState(() => getXp(userId));
 
   useEffect(() => {
     let active = true;
@@ -71,7 +70,6 @@ export function AuthoredLectures() {
     });
   };
 
-  const level = levelFor(xp);
   const journeyLecture = lectures.find((lecture) => lecture.id === openId) ?? null;
   const readCount = lectures.filter((lecture) => read.has(lecture.id)).length;
   const resume = useMemo(
@@ -86,7 +84,7 @@ export function AuthoredLectures() {
         <LectureJourney
           lecture={journeyLecture}
           others={lectures.filter((other) => other.id !== journeyLecture.id)}
-          onXp={(amount) => { if (firstTime) setXp(addXp(userId, amount)); }}
+          onXp={(amount) => { if (firstTime) addXp(userId, amount); }}
           onComplete={() => markRead(journeyLecture.id)}
           onClose={() => setOpenId(null)}
         />
@@ -103,19 +101,6 @@ export function AuthoredLectures() {
         description="Words, translations, and cultural context from your teacher."
       />
       {error && <Notice tone="error">{error}</Notice>}
-
-      {lectures.length > 0 && (
-        <div className="surface flex flex-wrap items-center gap-4 p-5" aria-label="Your XP">
-          <span className="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-gold/15 font-display text-lg font-semibold text-gold">{level.level}</span>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium text-parchment">Level {level.level} · {xp} XP</p>
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuemin={0} aria-valuemax={level.size} aria-valuenow={level.into}>
-              <div className="h-full rounded-full bg-gold transition-all" style={{ width: `${(level.into / level.size) * 100}%` }} />
-            </div>
-          </div>
-          <p className="text-xs text-muted">Earn XP for every card, checkpoint and finished lecture.</p>
-        </div>
-      )}
 
       {lectures.length > 0 && (
         <div className="surface flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
@@ -139,7 +124,7 @@ export function AuthoredLectures() {
         <EmptyState
           icon={<BookIcon />}
           title="No lectures published yet"
-          description="Lectures your teacher writes will show up here. In the meantime, explore the vocabulary below."
+          description="Lectures your teacher writes will show up here."
         />
       ) : (
         <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">

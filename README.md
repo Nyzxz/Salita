@@ -303,3 +303,38 @@ and editor cruft, so nothing generated gets committed.
 - The student Quizzes tab no longer has Practice or the attempt table; “Review my answers” sits on each finished quiz card.
 - Avatars: six colour presets for students and teachers (`avatar` on the user, saved through `PUT /api/auth/me`). Image uploads are not supported.
 - Reactivating a deactivated account also lifts a sign-in lockout.
+
+## Update 8 notes
+
+**Delete these old files** (a zip can't remove them): `server/src/avatars.ts`, `client/src/lib/avatars.ts`, `client/src/components/profile/AvatarPicker.tsx`.
+
+- **Profile picture**: colour presets are gone; students and teachers upload a photo (JPEG/PNG, resized to 256 px in the browser, max 200 KB, stored in MongoDB). Served through `/api/auth/me?action=avatar`.
+- **Sample content removed**: the built-in sample activities/performance tasks are gone. "Test quiz" lives in the database: delete it in Content Studio → Published quizzes.
+- **Student**: "Due next" list with countdown chips; bell notifications (new quiz/task, grade, feedback, "closes within 24 h"); quiz timer, autosave, flag-for-review and a review-before-submit screen; submission character counter, drafts, status line; sort/filter chips; lecture progress and reading time (saved in the browser); vocabulary pronunciation (browser speech), search and favourites (saved in the browser); streak and badges panel; voice recorder on activities and performance tasks (≤ 90 s, ≤ 1 MB); earlier versions and teacher comments with resubmit; quiz explanations after finishing.
+- **Teacher**: quiz difficulty (Easy/Medium/Intermediate/Hard) and per-question explanations; Class Analytics keeps "Student Progress" and adds levels passed (70%+) and a "Needs attention" column (2+ failed tries in a level, or 2+ missed deadlines); question bank with topic/difficulty tags and random picks; rubric builder (up to 4 criteria) with per-criterion grading; draft/scheduled/published visibility plus bulk publish/draft/schedule/delete; grading tile badge, "awaiting grade" filter, "Save & next"; row-by-row CSV import report.
+- **Vercel**: no new functions. New routes ride existing ones: `/api/auth/me?action=achievements`, `/api/content/bulk` (→ `/api/tasks?content=bulk`), `/api/quizzes/bank` (→ `/api/quiz?path=bank`). `client/vercel.json` now allows the microphone and blob audio.
+- **Limits**: scheduled items are announced to students only when published through "Publish now"/bulk publish, not at the moment a schedule arrives. Reminders are generated when the bell is opened.
+
+## Update 14 notes — student dashboard speed
+- New `GET /api/auth/me?action=bootstrap` returns tasks, submissions, quizzes, attempts, notifications and achievements in one call (no new serverless function).
+- The dashboard now draws straight from the remembered profile; the login cookie is re-checked in the background.
+- Teacher pages and every student tab except the landing one load on demand; React is a separate cached chunk.
+- Google Fonts no longer blocks painting (`client/public/fonts.js`).
+- New indexes: Submission `{studentId, submittedAt}`, Quiz `{createdAt}` (created automatically on first connect).
+
+## Update 15 notes
+- Sign-in: a locked account now opens a pop-up ("Your account is locked" / "Wait for 15 minutes"). The server answers 423 for it.
+- Quizzes: game mode only, auto-advance when the question bar runs out, no Back / Back to quizzes buttons, progress dots no longer clickable.
+- User Management: Grade and Section removed; each student has a Difficulty (Easy default, Intermediate, Medium, Hard) that the teacher can change in the directory. CSV import takes an optional `difficulty` column.
+- Students see quizzes that match their difficulty (quizzes with no tier show to everyone); lectures and tasks show to every student.
+- Live updates: a change counter (`Signal` collection) is raised whenever quizzes, lectures, tasks, submissions or accounts change; the existing live stream (server-sent events) pushes it to open pages. Vercel functions cannot hold WebSockets, so the stream is what keeps pages in sync.
+- Delete by hand (no longer used): `client/src/components/admin/SectionsPanel.tsx` (already removed from the zip's source, delete your old copy).
+
+## Update 16 notes
+- Student: level bar is on the Dashboard; Streaks & Badges are in Profile; Lectures shows only teacher-published lectures (the built-in vocabulary list is gone from that tab); quiz timer bar moves smoothly (animation frames); "Return to quizzes" works.
+- Difficulty is now automatic: Easy, Medium, Hard (Intermediate removed; old Intermediate data counts as Medium). A student moves up one tier after finishing every quiz in their tier with a 75% average (`server/src/dashboard/progression.service.ts`).
+- Lectures, quizzes and tasks carry a Difficulty (replacing Grade level); students see their own tier and below. Older items with no difficulty stay visible to everyone until edited.
+- User Management: no difficulty dropdown, no CSV import/export buttons, numbered pages (10 per page) once there are more than 10 students.
+- Analytics: no export button; the Quizzes section is replaced by a Student progress graph (lowest to highest). Progress = share of assigned quizzes passed.
+- New date and time picker (`components/ui/DateTimePicker.tsx`) replaces the browser's date-time field in quizzes, activities, scheduling and bulk actions.
+- No longer used, safe to delete: `components/admin/ImportStudentsPanel.tsx`, `lib/importRows.ts`, `components/ui/GradeSelect.tsx`.

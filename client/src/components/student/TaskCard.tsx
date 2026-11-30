@@ -9,7 +9,7 @@ import { Notice } from '../ui/Notice';
 import { RichText } from '../../lib/richText';
 import { AttachmentAudio } from '../common/AttachmentAudio';
 import { VoiceRecorder } from './VoiceRecorder';
-import { gradeLabel } from '../ui/GradeSelect';
+import { gradeLabel } from '../../lib/difficulty';
 
 interface TaskCardProps {
   task: ActivityTask;

@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { announcesNow, isLive, liveFilter, parsePublishing, publishingFlags } from '../publishing.js';
-import { DIFFICULTY_NAMES, isDifficulty, PASSING_PERCENT, quizVisibleToTier, QUIZ_DIFFICULTIES, toDifficulty } from '../difficulty.js';
+import { DIFFICULTY_NAMES, isDifficulty, normalizeTier, PASSING_PERCENT, quizVisibleToTier, QUIZ_DIFFICULTIES, toDifficulty } from '../difficulty.js';
 import { LearningContent } from '../models/LearningContent.js';
 import type {
   ContentGrade,
@@ -18,7 +18,7 @@ import type {
   User,
 } from '../../../shared/src/types.js';
 import { connectDB } from '../config/db.js';
-import { parseContentGrade } from '../grades.js';
+import { promoteIfReady } from '../dashboard/progression.service.js';
 import { LIMITS } from '../limits.js';
 import { notifyStudentsOfGrade, notifyUsers } from '../notifications/notifications.service.js';
 import { QuizRetake } from '../models/QuizRetake.js';
@@ -36,9 +36,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function parseCreateQuizRequest(value: unknown): CreateQuizRequest | null {
   if (!isRecord(value)) return null;
   const { title, description, timeLimitMinutes, questions, dueDate, randomize, difficulty, questionSeconds } = value;
-  const gradeLevel = parseContentGrade(value.gradeLevel);
   if (
-    gradeLevel === null ||
     typeof title !== 'string' ||
     !title.trim() ||
     typeof description !== 'string' ||
@@ -96,7 +94,6 @@ export function parseCreateQuizRequest(value: unknown): CreateQuizRequest | null
     ...(publishing.publishAt ? { publishAt: publishing.publishAt.toISOString() } : {}),
     title: title.trim(),
     description: description.trim(),
-    gradeLevel,
     ...(timeLimitMinutes === undefined ? {} : { timeLimitMinutes: timeLimitMinutes as number }),
     ...(typeof dueDate === 'string' ? { dueDate } : {}),
     randomize: randomize === true,
@@ -141,7 +138,7 @@ function toQuizContent(
     ...(quiz.timeLimitMinutes ? { timeLimitMinutes: quiz.timeLimitMinutes } : {}),
     ...(quiz.dueDate ? { dueDate: quiz.dueDate.toISOString() } : {}),
     randomize: quiz.randomize === true,
-    ...(isDifficulty(quiz.difficulty) ? { difficulty: quiz.difficulty } : {}),
+    ...(normalizeTier(quiz.difficulty) ? { difficulty: normalizeTier(quiz.difficulty) as (typeof QUIZ_DIFFICULTIES)[number] } : {}),
     ...(quiz.questionSeconds ? { questionSeconds: quiz.questionSeconds } : {}),
     gradeLevel: (quiz.gradeLevel ?? 'ALL') as ContentGrade,
     // Correct answers are deliberately left out of what students receive.
@@ -244,7 +241,7 @@ function quizFields(request: CreateQuizRequest) {
   return {
     title: request.title,
     description: request.description,
-    gradeLevel: request.gradeLevel,
+    gradeLevel: 'ALL',
     timeLimitMinutes: request.timeLimitMinutes ?? null,
     dueDate: request.dueDate ? new Date(request.dueDate) : null,
     randomize: request.randomize === true,
@@ -260,7 +257,7 @@ export async function createQuiz(user: User, request: CreateQuizRequest): Promis
   await connectDB();
   const quiz = await Quiz.create({ ...quizFields(request), createdBy: new mongoose.Types.ObjectId(user.id) });
   if (announcesNow({ isDraft: request.draft === true, publishAt: request.publishAt ? new Date(request.publishAt) : null })) {
-    await notifyStudentsOfGrade(request.gradeLevel, {
+    await notifyStudentsOfGrade('ALL', {
       title: 'New quiz',
       body: request.title,
       link: '/dashboard/student#quizzes',
@@ -428,6 +425,8 @@ export async function submitQuizAttempt(
     reviewable: true,
     ...(penaltyPercent ? { penaltyPercent } : {}),
   });
+  // Everyone starts on Easy; finishing a tier with a good average moves the student up automatically.
+  await promoteIfReady(user.id);
   return { ok: true, data: toAttemptRecord(attempt, { includeReview: true }) };
 }
 
@@ -576,8 +575,8 @@ export async function getTeacherAnalytics(): Promise<TeacherAnalytics> {
   const diffByQuiz = new Map(quizMeta.map((quiz) => [String(quiz._id), quiz.difficulty]));
   for (const item of quizzes) {
     item.gradeLevel = gradeByQuiz.get(item.quizId) ?? 'ALL';
-    const d = diffByQuiz.get(item.quizId);
-    if (isDifficulty(d)) item.difficulty = d;
+    const d = normalizeTier(diffByQuiz.get(item.quizId));
+    if (d) item.difficulty = d;
   }
   quizzes.sort((a, b) => a.averagePercent - b.averagePercent);
 
@@ -599,7 +598,7 @@ export async function getTeacherAnalytics(): Promise<TeacherAnalytics> {
       if (attempt.percentageScore < PASSING_PERCENT) failsByQuiz.set(key, (failsByQuiz.get(key) ?? 0) + 1);
     }
     const tiers: TierProgress[] = QUIZ_DIFFICULTIES.map((difficulty) => {
-      const inTier = allQuizzes.filter((quiz) => quiz.difficulty === difficulty);
+      const inTier = allQuizzes.filter((quiz) => normalizeTier(quiz.difficulty) === difficulty);
       const attempted = inTier.filter((quiz) => bestByQuiz.has(String(quiz._id))).length;
       const passed = inTier.filter((quiz) => (bestByQuiz.get(String(quiz._id)) ?? -1) >= PASSING_PERCENT).length;
       return {
@@ -613,10 +612,12 @@ export async function getTeacherAnalytics(): Promise<TeacherAnalytics> {
     const atRisk: string[] = [];
     for (const difficulty of QUIZ_DIFFICULTIES) {
       const failed = allQuizzes
-        .filter((quiz) => quiz.difficulty === difficulty)
+        .filter((quiz) => normalizeTier(quiz.difficulty) === difficulty)
         .reduce((sum, quiz) => sum + (failsByQuiz.get(String(quiz._id)) ?? 0) * ((bestByQuiz.get(String(quiz._id)) ?? 100) < PASSING_PERCENT ? 1 : 0), 0);
       if (failed >= 2) atRisk.push(`Failed ${DIFFICULTY_NAMES[difficulty]} quizzes ${failed} times without passing`);
     }
+    const assigned = allQuizzes.filter((quiz) => quizVisibleToTier(quiz.difficulty, student.difficulty));
+    const passedAssigned = assigned.filter((quiz) => (bestByQuiz.get(String(quiz._id)) ?? -1) >= PASSING_PERCENT).length;
     const missedQuizzes = allQuizzes.filter(
       (quiz) => quiz.dueDate && quiz.dueDate.getTime() < nowMs && quizVisibleToTier(quiz.difficulty, student.difficulty) && !bestByQuiz.has(String(quiz._id)),
     ).length;
@@ -626,6 +627,7 @@ export async function getTeacherAnalytics(): Promise<TeacherAnalytics> {
       studentId: id,
       studentName: student.fullName,
       difficulty: toDifficulty(student.difficulty),
+      progressPercent: assigned.length ? Math.round((passedAssigned / assigned.length) * 100) : 0,
       tiers,
       atRisk,
       quizzesTaken: new Set(mine.map((attempt) => String(attempt.quizId))).size,
@@ -636,7 +638,8 @@ export async function getTeacherAnalytics(): Promise<TeacherAnalytics> {
         : null,
     };
   });
-  progress.sort((a, b) => a.studentName.localeCompare(b.studentName));
+  // Lowest progress first, so the students who need help are at the top.
+  progress.sort((a, b) => a.progressPercent - b.progressPercent || a.studentName.localeCompare(b.studentName));
 
   return { quizzes, students: progress };
 }

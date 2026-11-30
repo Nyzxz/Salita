@@ -16,12 +16,11 @@ export type Category = (typeof VALID_CATEGORIES)[number];
 
 /** Grade levels offered by the school: Grade 7 to Grade 12 only. */
 /** Quiz difficulty tiers, easiest first. */
-export const QUIZ_DIFFICULTIES = ['EASY', 'MEDIUM', 'INTERMEDIATE', 'HARD'] as const;
+export const QUIZ_DIFFICULTIES = ['EASY', 'MEDIUM', 'HARD'] as const;
 export type QuizDifficulty = (typeof QUIZ_DIFFICULTIES)[number];
 export const DIFFICULTY_LABELS: Record<QuizDifficulty, string> = {
   EASY: 'Easy',
   MEDIUM: 'Medium',
-  INTERMEDIATE: 'Intermediate',
   HARD: 'Hard',
 };
 /** A quiz counts as passed at this percentage or higher. */
@@ -138,7 +137,6 @@ export interface QuizContent extends PublishingFields {
 export interface CreateQuizRequest extends PublishingFields {
   title: string;
   description: string;
-  gradeLevel: ContentGrade;
   timeLimitMinutes?: number;
   dueDate?: string;
   randomize?: boolean;
@@ -229,11 +227,14 @@ export interface LectureRecord extends PublishingFields {
   historicalContext: string;
   etymologyOrigin?: string;
   gradeLevel: ContentGrade;
+  /** The tier this lecture belongs to; students see their own tier and below. */
+  difficulty?: QuizDifficulty;
   createdAt: string;
 }
 
 export interface CreateLectureRequest extends PublishingFields {
-  gradeLevel: ContentGrade;
+  /** Defaults to Easy. */
+  difficulty?: QuizDifficulty;
   word: string;
   translation: string;
   phonetic: string;
@@ -246,7 +247,7 @@ export interface CreateLectureRequest extends PublishingFields {
 export type UpdateLectureRequest = CreateLectureRequest;
 
 export interface CreateActivityTaskRequest extends PublishingFields {
-  gradeLevel: ContentGrade;
+  difficulty?: QuizDifficulty;
   type: TaskType;
   title: string;
   description: string;
@@ -374,6 +375,7 @@ export interface ActivityTask extends PublishingFields {
   id: string;
   type: TaskType;
   gradeLevel: ContentGrade;
+  difficulty?: QuizDifficulty;
   title: string;
   description: string;
   totalPoints: number;
@@ -556,6 +558,8 @@ export interface StudentProgressItem {
   studentId: string;
   studentName: string;
   difficulty: QuizDifficulty;
+  /** Share of the quizzes assigned to this student that they have passed (0–100). */
+  progressPercent: number;
   quizzesTaken: number;
   quizAveragePercent: number | null;
   tasksGraded: number;

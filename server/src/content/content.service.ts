@@ -18,7 +18,7 @@ import {
 import { connectDB } from '../config/db.js';
 import { LearningContent, type LearningContentType } from '../models/LearningContent.js';
 import { TASKS } from '../data/tasks.data.js';
-import { parseContentGrade } from '../grades.js';
+import { isDifficulty, normalizeTier, quizVisibleToTier } from '../difficulty.js';
 import { LIMITS } from '../limits.js';
 import { Attachment } from '../models/Attachment.js';
 import { Quiz } from '../models/Quiz.js';
@@ -58,9 +58,8 @@ function parseRubric(value: unknown): RubricCriterion[] | null | undefined {
 export function parseCreateLectureRequest(value: unknown): CreateLectureRequest | null {
   if (!isRecord(value)) return null;
   const { word, translation, phonetic, category, historicalContext, etymologyOrigin } = value;
-  const gradeLevel = parseContentGrade(value.gradeLevel);
   if (
-    gradeLevel === null ||
+    (value.difficulty !== undefined && !isDifficulty(value.difficulty)) ||
     typeof word !== 'string' || !word.trim() ||
     typeof translation !== 'string' || !translation.trim() ||
     typeof phonetic !== 'string' || !phonetic.trim() ||
@@ -77,7 +76,7 @@ export function parseCreateLectureRequest(value: unknown): CreateLectureRequest 
   if (!publishing) return null;
   return {
     ...publishingRequest(publishing),
-    gradeLevel,
+    difficulty: isDifficulty(value.difficulty) ? value.difficulty : 'EASY',
     word: word.trim(),
     translation: translation.trim(),
     phonetic: phonetic.trim(),
@@ -90,9 +89,8 @@ export function parseCreateLectureRequest(value: unknown): CreateLectureRequest 
 export function parseCreateActivityTaskRequest(value: unknown): CreateActivityTaskRequest | null {
   if (!isRecord(value)) return null;
   const { type, title, description, totalPoints, dueDate } = value;
-  const gradeLevel = parseContentGrade(value.gradeLevel);
   if (
-    gradeLevel === null ||
+    (value.difficulty !== undefined && !isDifficulty(value.difficulty)) ||
     (type !== 'ACTIVITY' && type !== 'PERFORMANCE_TASK') ||
     typeof title !== 'string' || !title.trim() ||
     typeof description !== 'string' || !description.trim() ||
@@ -107,14 +105,15 @@ export function parseCreateActivityTaskRequest(value: unknown): CreateActivityTa
   if (rubric && rubric.reduce((sum, criterion) => sum + criterion.maxPoints, 0) !== totalPoints) return null;
   const publishing = parsePublishing(value);
   if (!publishing) return null;
-  return { ...publishingRequest(publishing), gradeLevel, type, title: title.trim(), description: description.trim(), totalPoints, dueDate, ...(rubric ? { rubric } : {}) };
+  return { ...publishingRequest(publishing), difficulty: isDifficulty(value.difficulty) ? value.difficulty : 'EASY', type, title: title.trim(), description: description.trim(), totalPoints, dueDate, ...(rubric ? { rubric } : {}) };
 }
 
-function toLectureRecord(record: { _id: unknown; gradeLevel?: string; word?: string; translation?: string; phonetic?: string; category?: string; historicalContext?: string; etymologyOrigin?: string; createdAt: Date; publishAt?: Date | null; isDraft?: boolean }): LectureRecord {
+function toLectureRecord(record: { _id: unknown; gradeLevel?: string; difficulty?: string; word?: string; translation?: string; phonetic?: string; category?: string; historicalContext?: string; etymologyOrigin?: string; createdAt: Date; publishAt?: Date | null; isDraft?: boolean }): LectureRecord {
   return {
     ...publishingFlags(record),
     id: String(record._id),
     gradeLevel: (record.gradeLevel ?? 'ALL') as ContentGrade,
+    ...(normalizeTier(record.difficulty) ? { difficulty: normalizeTier(record.difficulty) as 'EASY' | 'MEDIUM' | 'HARD' } : {}),
     word: record.word ?? '',
     translation: record.translation ?? '',
     phonetic: record.phonetic ?? '',
@@ -125,13 +124,14 @@ function toLectureRecord(record: { _id: unknown; gradeLevel?: string; word?: str
   };
 }
 
-function toActivityTask(record: { _id: unknown; gradeLevel?: string; type: string; title?: string; description?: string; totalPoints?: number; dueDate?: Date; rubric?: RubricCriterion[]; publishAt?: Date | null; isDraft?: boolean }): ActivityTask {
+function toActivityTask(record: { _id: unknown; gradeLevel?: string; difficulty?: string; type: string; title?: string; description?: string; totalPoints?: number; dueDate?: Date; rubric?: RubricCriterion[]; publishAt?: Date | null; isDraft?: boolean }): ActivityTask {
   return {
     ...publishingFlags(record),
     ...(record.rubric && record.rubric.length ? { rubric: record.rubric.map((r) => ({ name: r.name, ...(r.description ? { description: r.description } : {}), maxPoints: r.maxPoints })) } : {}),
     id: String(record._id),
     type: record.type as TaskType,
     gradeLevel: (record.gradeLevel ?? 'ALL') as ContentGrade,
+    ...(normalizeTier(record.difficulty) ? { difficulty: normalizeTier(record.difficulty) as 'EASY' | 'MEDIUM' | 'HARD' } : {}),
     title: record.title ?? '',
     description: record.description ?? '',
     totalPoints: record.totalPoints ?? 0,
@@ -145,7 +145,7 @@ export async function createLecture(user: User, request: CreateLectureRequest): 
   const publishing = { isDraft: draft === true, publishAt: publishAt ? new Date(publishAt) : null };
   const record = await LearningContent.create({ type: 'LECTURE', ...fields, ...publishing, createdBy: user.id });
   if (announcesNow(publishing)) {
-    await notifyStudentsOfGrade(request.gradeLevel, {
+    await notifyStudentsOfGrade('ALL', {
       title: 'New lecture',
       body: `${request.word} — ${request.translation}`,
       link: '/dashboard/student#lectures',
@@ -154,9 +154,10 @@ export async function createLecture(user: User, request: CreateLectureRequest): 
   return toLectureRecord(record);
 }
 
-/** Students no longer have a grade level, so lectures and tasks are open to every student. */
-function visibleTo<T extends { gradeLevel: string }>(items: T[], _viewer?: User): T[] {
-  return items;
+/** Students see lectures and tasks from their own difficulty tier and below (items with no tier are open to all). */
+function visibleTo<T extends { difficulty?: string }>(items: T[], viewer?: User): T[] {
+  if (!viewer || viewer.role !== 'STUDENT') return items;
+  return items.filter((item) => quizVisibleToTier(item.difficulty, viewer.difficulty));
 }
 
 export async function listLectures(viewer?: User): Promise<LectureRecord[]> {
@@ -170,7 +171,8 @@ export async function createActivityTask(user: User, request: CreateActivityTask
   await connectDB();
   const record = await LearningContent.create({
     type: request.type,
-    gradeLevel: request.gradeLevel,
+    gradeLevel: 'ALL',
+    difficulty: request.difficulty,
     title: request.title,
     description: request.description,
     totalPoints: request.totalPoints,
@@ -181,7 +183,7 @@ export async function createActivityTask(user: User, request: CreateActivityTask
     createdBy: user.id,
   });
   if (announcesNow({ isDraft: request.draft === true, publishAt: request.publishAt ? new Date(request.publishAt) : null })) {
-    await notifyStudentsOfGrade(request.gradeLevel, {
+    await notifyStudentsOfGrade('ALL', {
       title: request.type === 'ACTIVITY' ? 'New activity' : 'New performance task',
       body: request.title,
       link: `/dashboard/student#${request.type === 'ACTIVITY' ? 'activities' : 'performance'}`,
@@ -220,7 +222,8 @@ export async function updateLecture(id: string, request: UpdateLectureRequest): 
   if (!validId(id)) return notFound;
   await connectDB();
   const fields = {
-    gradeLevel: request.gradeLevel,
+    gradeLevel: 'ALL',
+    difficulty: request.difficulty,
     word: request.word,
     translation: request.translation,
     phonetic: request.phonetic,
@@ -261,7 +264,8 @@ export async function updateActivityTask(id: string, request: UpdateActivityTask
     }
   }
 
-  existing.gradeLevel = request.gradeLevel;
+  existing.gradeLevel = 'ALL';
+  existing.difficulty = request.difficulty;
   existing.title = request.title;
   existing.description = request.description;
   existing.totalPoints = request.totalPoints;

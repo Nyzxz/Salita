@@ -7,7 +7,7 @@ import type { useTasksAndSubmissions } from '../../hooks/useTasksAndSubmissions'
 import { PageIntro } from '../ui/PageIntro';
 import { Skeleton } from '../ui/Skeleton';
 import { BookIcon, ChartIcon, ClipboardCheckIcon, QuizIcon, TargetIcon } from '../common/icons';
-import { AchievementsPanel } from './AchievementsPanel';
+import { LevelBar } from './LevelBar';
 import type { StudentTab } from './StudentSidebar';
 
 interface StudentOverviewProps {
@@ -98,7 +98,7 @@ export function StudentOverview({ name, learning, onOpen }: StudentOverviewProps
           </p>
         </div>
       )}
-      <AchievementsPanel />
+      <LevelBar />
 
       <section aria-labelledby="due-next-heading" className="surface p-5">
         <h3 id="due-next-heading" className="text-lg font-semibold text-parchment">Due next</h3>

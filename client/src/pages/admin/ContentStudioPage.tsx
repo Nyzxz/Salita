@@ -2,14 +2,12 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { formatDateTime, timeZoneName } from '../../lib/dates';
 import {
   DIFFICULTY_LABELS,
-  QUIZ_DIFFICULTIES,
   VALID_CATEGORIES,
   type ActivityTask,
   type BulkContentAction,
   type QuestionBankItemRecord,
   type RubricCriterion,
   type Category,
-  type ContentGrade,
   type CreateActivityTaskRequest,
   type CreateLectureRequest,
   type CreateQuizRequest,
@@ -42,7 +40,9 @@ import { PublishControls, usePublishing } from './studioParts';
 import { QuestionBankPanel } from './QuestionBankPanel';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { GradeSelect, gradeLabel } from '../../components/ui/GradeSelect';
+import { DifficultySelect } from '../../components/ui/DifficultySelect';
+import { DateTimePicker } from '../../components/ui/DateTimePicker';
+import { difficultyLabel } from '../../lib/difficulty';
 import { Notice } from '../../components/ui/Notice';
 
 interface DraftQuestion {
@@ -83,7 +83,7 @@ interface ManageItem {
   id: string;
   title: string;
   detail: string;
-  grade: ContentGrade;
+  difficulty?: QuizDifficulty;
   draft?: boolean;
   publishAt?: string;
 }
@@ -178,7 +178,7 @@ function ManageList({
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className="btn-secondary btn-sm" disabled={bulkBusy} onClick={() => void runBulk('publish')}>Publish now</button>
             <button type="button" className="btn-secondary btn-sm" disabled={bulkBusy} onClick={() => void runBulk('draft')}>Move to drafts</button>
-            <input type="datetime-local" value={bulkAt} onChange={(event) => setBulkAt(event.target.value)} className="field w-52 py-2" aria-label="Schedule date and time" />
+            <DateTimePicker value={bulkAt} onChange={setBulkAt} ariaLabel="Schedule date and time" className="w-56" compact />
             <button type="button" className="btn-secondary btn-sm" disabled={bulkBusy || !bulkAt} onClick={() => void runBulk('schedule')}>Schedule</button>
             <button type="button" className="btn-ghost btn-sm text-clay hover:text-clay" disabled={bulkBusy} onClick={() => setBulkDelete(true)}>Delete…</button>
             <button type="button" className="btn-ghost btn-sm" onClick={() => setSelected(new Set())}>Clear</button>
@@ -206,7 +206,7 @@ function ManageList({
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium text-parchment">{item.title}</p>
                   <p className="mt-0.5 truncate text-xs text-muted">{item.detail}</p>
-                  <span className="badge-gold mt-2">{gradeLabel(item.grade)}</span>
+                  <span className="badge-gold mt-2">{difficultyLabel(item.difficulty)}</span>
                   {item.draft && <span className="badge-neutral ml-1.5 mt-2">Draft — hidden</span>}
                   {!item.draft && item.publishAt && <span className="badge-clay ml-1.5 mt-2">Scheduled · {formatDateTime(item.publishAt)}</span>}
                 </div>
@@ -313,7 +313,6 @@ function QuizBuilder() {
   const [randomize, setRandomize] = useState(true);
   const [difficulty, setDifficulty] = useState<QuizDifficulty | ''>('');
   const [questionSeconds, setQuestionSeconds] = useState('');
-  const [gradeLevel, setGradeLevel] = useState<ContentGrade | ''>('');
   const [questions, setQuestions] = useState<DraftQuestion[]>([emptyQuestion()]);
   const [isSaving, setIsSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -339,7 +338,7 @@ function QuizBuilder() {
     setTimeLimit('');
     setDueDate('');
     setRandomize(true);
-    setGradeLevel('');
+    setDifficulty('');
     setDifficulty('');
     setQuestionSeconds('');
     publishing.reset();
@@ -360,7 +359,6 @@ function QuizBuilder() {
     setDifficulty(quiz.difficulty ?? '');
     setQuestionSeconds(quiz.questionSeconds ? String(quiz.questionSeconds) : '');
     publishing.load(quiz);
-    setGradeLevel(quiz.gradeLevel);
     setQuestions(
       quiz.questions.map((question) => ({
         questionText: question.questionText,
@@ -434,18 +432,17 @@ function QuizBuilder() {
     event.preventDefault();
     setError(null);
     setNotice(null);
-    if (gradeLevel === '' || publishing.invalid) return;
+    if (difficulty === '' || publishing.invalid) return;
     setIsSaving(true);
     try {
       const payload: CreateQuizRequest = {
         ...publishing.fields(),
         title,
         description,
-        gradeLevel,
         ...(timeLimit ? { timeLimitMinutes: Number(timeLimit) } : {}),
         ...(dueDate ? { dueDate: new Date(dueDate).toISOString() } : {}),
         randomize,
-        ...(difficulty ? { difficulty } : {}),
+        difficulty,
         ...(questionSeconds ? { questionSeconds: Number(questionSeconds) } : {}),
         questions,
       };
@@ -482,21 +479,15 @@ function QuizBuilder() {
               <textarea required maxLength={2000} rows={3} value={description} onChange={(event) => setDescription(event.target.value)} className="field" />
             </Field>
             <div className="grid gap-5 sm:grid-cols-2">
-              <GradeSelect value={gradeLevel} onChange={setGradeLevel} />
+              <DifficultySelect value={difficulty} onChange={setDifficulty} />
               <Field label="Time limit (minutes, optional)">
                 <input type="number" min={1} max={600} value={timeLimit} onChange={(event) => setTimeLimit(event.target.value)} className="field" />
               </Field>
               <Field label="Speed bonus per question (optional, seconds)">
                 <input type="number" min={5} max={120} step={1} value={questionSeconds} onChange={(event) => setQuestionSeconds(event.target.value)} className="field" placeholder="e.g. 20 — students earn bonus XP for answering fast" />
               </Field>
-              <Field label="Difficulty (optional)">
-                <select value={difficulty} onChange={(event) => setDifficulty(event.target.value as QuizDifficulty | '')} className="field">
-                  <option value="">Not set</option>
-                  {QUIZ_DIFFICULTIES.map((level) => <option key={level} value={level}>{DIFFICULTY_LABELS[level]}</option>)}
-                </select>
-              </Field>
               <Field label={`Closes on (optional, ${timeZoneName()} time)`}>
-                <input type="datetime-local" value={dueDate} onChange={(event) => setDueDate(event.target.value)} className="field" />
+                <DateTimePicker value={dueDate} onChange={setDueDate} ariaLabel="Closes on" />
               </Field>
             </div>
             <label className="flex items-start gap-3 text-sm text-parchment">
@@ -590,11 +581,11 @@ function QuizBuilder() {
               <PlusIcon className="h-4 w-4" />
               Add question
             </button>
-            <button type="submit" disabled={isSaving || gradeLevel === ''} className="btn-primary">
+            <button type="submit" disabled={isSaving || difficulty === ''} className="btn-primary">
               {isSaving ? 'Saving…' : editingId ? 'Save changes' : 'Publish quiz'}
             </button>
             {editingId && <button type="button" className="btn-ghost" onClick={reset}>Cancel editing</button>}
-            {gradeLevel === '' && <p className="self-center text-xs text-muted">Choose a grade level to publish.</p>}
+            {difficulty === '' && <p className="self-center text-xs text-muted">Choose a difficulty to publish.</p>}
           </div>
         </form>
       </section>
@@ -609,7 +600,7 @@ function QuizBuilder() {
           id: quiz.id,
           title: quiz.title,
           detail: `${quiz.difficulty ? DIFFICULTY_LABELS[quiz.difficulty] + ' · ' : ''}${quiz.questions.length} questions${quiz.randomize ? ' · shuffled' : ''}${quiz.timeLimitMinutes ? ` · ${quiz.timeLimitMinutes} min` : ' · no time limit'} · ${quiz.dueDate ? `closes ${formatDateTime(quiz.dueDate)}` : 'never closes'}`,
-          grade: quiz.gradeLevel,
+          difficulty: quiz.difficulty,
         }))}
         isLoading={isLoading}
         editingId={editingId}
@@ -632,7 +623,7 @@ function LectureBuilder() {
   const [translation, setTranslation] = useState('');
   const [phonetic, setPhonetic] = useState('');
   const [category, setCategory] = useState<Category>('greetings');
-  const [gradeLevel, setGradeLevel] = useState<ContentGrade | ''>('');
+  const [difficulty, setDifficulty] = useState<QuizDifficulty | ''>('');
   const [historicalContext, setHistoricalContext] = useState('');
   const [etymologyOrigin, setEtymologyOrigin] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
@@ -654,7 +645,7 @@ function LectureBuilder() {
 
   const reset = () => {
     setEditingId(null);
-    setWord(''); setTranslation(''); setPhonetic(''); setHistoricalContext(''); setEtymologyOrigin(''); setGradeLevel(''); setCategory('greetings');
+    setWord(''); setTranslation(''); setPhonetic(''); setHistoricalContext(''); setEtymologyOrigin(''); setDifficulty(''); setCategory('greetings');
     publishing.reset();
   };
 
@@ -663,7 +654,7 @@ function LectureBuilder() {
     if (!lecture) return;
     setEditingId(id); setNotice(null); setError(null);
     setWord(lecture.word); setTranslation(lecture.translation); setPhonetic(lecture.phonetic); setCategory(lecture.category);
-    setGradeLevel(lecture.gradeLevel); setHistoricalContext(lecture.historicalContext); setEtymologyOrigin(lecture.etymologyOrigin ?? '');
+    setDifficulty(lecture.difficulty ?? 'EASY'); setHistoricalContext(lecture.historicalContext); setEtymologyOrigin(lecture.etymologyOrigin ?? '');
     publishing.load(lecture);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -672,10 +663,10 @@ function LectureBuilder() {
     event.preventDefault();
     setNotice(null);
     setError(null);
-    if (gradeLevel === '' || publishing.invalid) return;
+    if (difficulty === '' || publishing.invalid) return;
     setIsSaving(true);
     try {
-      const request: CreateLectureRequest = { gradeLevel, word, translation, phonetic, category, historicalContext, ...(etymologyOrigin.trim() ? { etymologyOrigin } : {}), ...publishing.fields() };
+      const request: CreateLectureRequest = { difficulty, word, translation, phonetic, category, historicalContext, ...(etymologyOrigin.trim() ? { etymologyOrigin } : {}), ...publishing.fields() };
       if (editingId) await updateLecture(editingId, request);
       else await createLecture(request);
       setNotice(editingId ? 'Lecture updated.' : publishing.mode === 'draft' ? 'Lecture saved as a draft.' : publishing.mode === 'schedule' ? 'Lecture scheduled.' : 'Lecture published for students.');
@@ -693,7 +684,7 @@ function LectureBuilder() {
     <section aria-labelledby="lecture-heading">
       <FormHeading id="lecture-heading" title={editingId ? 'Edit lecture' : 'Write a lecture'} description="Add a word with its pronunciation and the story behind it." />
       <form onSubmit={(event) => void submit(event)} className="surface mt-5 grid gap-5 p-6 sm:grid-cols-2 sm:p-7">
-        <GradeSelect value={gradeLevel} onChange={setGradeLevel} className="sm:col-span-2" />
+        <DifficultySelect value={difficulty} onChange={setDifficulty} className="sm:col-span-2" />
         <Field label="Word or phrase"><input maxLength={LIMITS.short} required value={word} onChange={(event) => setWord(event.target.value)} className="field" /></Field>
         <Field label="English translation"><input maxLength={LIMITS.short} required value={translation} onChange={(event) => setTranslation(event.target.value)} className="field" /></Field>
         <Field label="Phonetic guide"><input maxLength={LIMITS.short} required value={phonetic} onChange={(event) => setPhonetic(event.target.value)} className="field" /></Field>
@@ -704,9 +695,9 @@ function LectureBuilder() {
         {error && <Notice tone="error" className="sm:col-span-2">{error}</Notice>}
         {notice && <Notice tone="success" className="sm:col-span-2">{notice}</Notice>}
         <div className="sm:col-span-2">
-          <button type="submit" disabled={isSaving || gradeLevel === '' || publishing.invalid} className="btn-primary">{isSaving ? 'Saving…' : editingId ? 'Save changes' : publishing.mode === 'draft' ? 'Save draft' : publishing.mode === 'schedule' ? 'Schedule lecture' : 'Publish lecture'}</button>
+          <button type="submit" disabled={isSaving || difficulty === '' || publishing.invalid} className="btn-primary">{isSaving ? 'Saving…' : editingId ? 'Save changes' : publishing.mode === 'draft' ? 'Save draft' : publishing.mode === 'schedule' ? 'Schedule lecture' : 'Publish lecture'}</button>
           {editingId && <button type="button" className="btn-ghost ml-3" onClick={reset}>Cancel editing</button>}
-          {gradeLevel === '' && <span className="ml-3 text-xs text-muted">Choose a grade level to publish.</span>}
+          {difficulty === '' && <span className="ml-3 text-xs text-muted">Choose a difficulty to publish.</span>}
         </div>
       </form>
     </section>
@@ -715,7 +706,7 @@ function LectureBuilder() {
       heading="Published lectures"
       kind="lecture"
       onBulkDone={reload}
-      items={lectures.map((lecture) => ({ id: lecture.id, title: lecture.word, detail: lecture.translation, grade: lecture.gradeLevel, draft: lecture.draft, publishAt: lecture.publishAt }))}
+      items={lectures.map((lecture) => ({ id: lecture.id, title: lecture.word, detail: lecture.translation, difficulty: lecture.difficulty, draft: lecture.draft, publishAt: lecture.publishAt }))}
       isLoading={isLoading}
       editingId={editingId}
       onEdit={startEdit}
@@ -736,7 +727,7 @@ function ActivityTaskBuilder() {
   const [type, setType] = useState<TaskType>('ACTIVITY');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [gradeLevel, setGradeLevel] = useState<ContentGrade | ''>('');
+  const [difficulty, setDifficulty] = useState<QuizDifficulty | ''>('');
   const [totalPoints, setTotalPoints] = useState(10);
   const [dueDate, setDueDate] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
@@ -760,7 +751,7 @@ function ActivityTaskBuilder() {
 
   const reset = () => {
     setEditingId(null);
-    setTitle(''); setDescription(''); setGradeLevel(''); setTotalPoints(10); setDueDate(''); setType('ACTIVITY'); setCriteria([]);
+    setTitle(''); setDescription(''); setDifficulty(''); setTotalPoints(10); setDueDate(''); setType('ACTIVITY'); setCriteria([]);
     publishing.reset();
   };
 
@@ -768,7 +759,7 @@ function ActivityTaskBuilder() {
     const item = tasks.find((entry) => entry.id === id);
     if (!item) return;
     setEditingId(id); setNotice(null); setError(null);
-    setType(item.type); setTitle(item.title); setDescription(item.description); setGradeLevel(item.gradeLevel);
+    setType(item.type); setTitle(item.title); setDescription(item.description); setDifficulty(item.difficulty ?? 'EASY');
     setTotalPoints(item.totalPoints); setDueDate(toLocalInput(item.dueDate)); setCriteria(item.rubric ?? []);
     publishing.load(item);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -776,7 +767,7 @@ function ActivityTaskBuilder() {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (gradeLevel === '' || publishing.invalid) return;
+    if (difficulty === '' || publishing.invalid) return;
     if (criteria.some((criterion) => !criterion.name.trim() || !(criterion.maxPoints >= 1))) {
       setError('Give every rubric criterion a name and at least 1 point.');
       return;
@@ -784,7 +775,7 @@ function ActivityTaskBuilder() {
     setNotice(null); setError(null); setIsSaving(true);
     try {
       const request: CreateActivityTaskRequest = {
-        gradeLevel,
+        difficulty,
         type,
         title,
         description,
@@ -816,10 +807,10 @@ function ActivityTaskBuilder() {
       <form onSubmit={(event) => void submit(event)} className="surface mt-5 grid gap-5 p-6 sm:grid-cols-2 sm:p-7">
         <Field label="Task title" className="sm:col-span-2"><input maxLength={LIMITS.short} required value={title} onChange={(event) => setTitle(event.target.value)} className="field" /></Field>
         <Field label="Type"><select disabled={editingId !== null} value={type} onChange={(event) => setType(event.target.value as TaskType)} className="field"><option value="ACTIVITY">Activity</option><option value="PERFORMANCE_TASK">Performance task</option></select></Field>
-        <GradeSelect value={gradeLevel} onChange={setGradeLevel} className="sm:col-span-2" />
+        <DifficultySelect value={difficulty} onChange={setDifficulty} className="sm:col-span-2" />
         <Field label={criteria.length > 0 ? 'Total points (sum of the rubric)' : 'Total points'}><input type="number" min={1} step={1} required readOnly={criteria.length > 0} value={criteria.length > 0 ? rubricTotal : totalPoints} onChange={(event) => setTotalPoints(Number(event.target.value))} className="field" /></Field>
         <Field label="Detailed instructions / prompt" className="sm:col-span-2"><RichTextEditor maxLength={LIMITS.long} required rows={10} value={description} onChange={setDescription} /></Field>
-        <Field label={`Due date (${timeZoneName()} time)`}><input type="datetime-local" required value={dueDate} onChange={(event) => setDueDate(event.target.value)} className="field" /></Field>
+        <Field label={`Due date (${timeZoneName()} time)`}><DateTimePicker required value={dueDate} onChange={setDueDate} ariaLabel="Due date" /></Field>
         <fieldset className="flex flex-col gap-3 rounded-xl border border-night-border p-4 sm:col-span-2">
           <legend className="field-label px-1">Rubric (optional)</legend>
           <p className="text-xs text-muted">Break the grade into 3–4 criteria with their own point ranges. You score each one when grading, and students see the marks and your comments per criterion.</p>
@@ -846,9 +837,9 @@ function ActivityTaskBuilder() {
         {error && <Notice tone="error" className="sm:col-span-2">{error}</Notice>}
         {notice && <Notice tone="success" className="sm:col-span-2">{notice}</Notice>}
         <div className="sm:col-span-2">
-          <button type="submit" disabled={isSaving || gradeLevel === '' || publishing.invalid} className="btn-primary">{isSaving ? 'Saving…' : editingId ? 'Save changes' : publishing.mode === 'draft' ? 'Save draft' : publishing.mode === 'schedule' ? 'Schedule task' : 'Publish task'}</button>
+          <button type="submit" disabled={isSaving || difficulty === '' || publishing.invalid} className="btn-primary">{isSaving ? 'Saving…' : editingId ? 'Save changes' : publishing.mode === 'draft' ? 'Save draft' : publishing.mode === 'schedule' ? 'Schedule task' : 'Publish task'}</button>
           {editingId && <button type="button" className="btn-ghost ml-3" onClick={reset}>Cancel editing</button>}
-          {gradeLevel === '' && <span className="ml-3 text-xs text-muted">Choose a grade level to publish.</span>}
+          {difficulty === '' && <span className="ml-3 text-xs text-muted">Choose a difficulty to publish.</span>}
         </div>
       </form>
     </section>
@@ -863,7 +854,7 @@ function ActivityTaskBuilder() {
         id: item.id,
         title: item.title,
         detail: `${item.type === 'ACTIVITY' ? 'Activity' : 'Performance task'} · ${item.totalPoints} pts${item.rubric ? ` · ${item.rubric.length}-criterion rubric` : ''} · due ${formatDateTime(item.dueDate)}`,
-        grade: item.gradeLevel,
+        difficulty: item.difficulty,
       }))}
       isLoading={isLoading}
       editingId={editingId}

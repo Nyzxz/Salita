@@ -18,9 +18,6 @@ const GradesSection = lazy(() =>
 const TaskListSection = lazy(() =>
   import('../components/student/TaskListSection').then((m) => ({ default: m.TaskListSection })),
 );
-const VocabExplorer = lazy(() =>
-  import('../components/vocab/VocabExplorer').then((m) => ({ default: m.VocabExplorer })),
-);
 const AssignedQuizzes = lazy(() =>
   import('../components/quiz/AssignedQuizzes').then((m) => ({ default: m.AssignedQuizzes })),
 );
@@ -84,10 +81,7 @@ export function StudentDashboard() {
             <StudentOverview name={session?.user.name ?? ''} learning={learning} onOpen={changeTab} />
           )}
           {activeTab === 'lectures' && (
-            <div className="flex flex-col gap-14">
-              <AuthoredLectures />
-              <VocabExplorer />
-            </div>
+            <AuthoredLectures />
           )}
           {activeTab === 'quizzes' && (
             <AssignedQuizzes />

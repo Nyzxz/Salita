@@ -2,19 +2,22 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CreateStudentRequest, QuizDifficulty, StudentAccount } from '@shared/types';
 import { DIFFICULTY_CHOICES } from '../../lib/difficulty';
 import { useLiveRefresh } from '../../lib/live';
-import { createStudentAccount, deleteStudentAccount, downloadGradebook, fetchStudents, updateStudentAccount } from '../../api/admin';
-import { ApiRequestError, saveBlob } from '../../api/client';
+import { createStudentAccount, deleteStudentAccount, fetchStudents, updateStudentAccount } from '../../api/admin';
+import { ApiRequestError } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { DashboardShell } from '../../components/layout/DashboardShell';
 import { BackLink } from '../../components/layout/BackLink';
 import { Notice } from '../../components/ui/Notice';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { CheckIcon, DownloadIcon, SearchIcon } from '../../components/common/icons';
-import { ImportStudentsPanel } from '../../components/admin/ImportStudentsPanel';
+import { CheckIcon, SearchIcon } from '../../components/common/icons';
+import { Pagination } from '../../components/ui/Pagination';
 import { LoadingState } from '../../components/common/LoadingState';
 import { ErrorState } from '../../components/common/ErrorState';
 import { CreateStudentForm } from '../../components/admin/CreateStudentForm';
 import { StudentDirectoryTable } from '../../components/admin/StudentDirectoryTable';
+
+/** Students per page; the page numbers appear once there are more than this many. */
+const PAGE_SIZE = 10;
 
 export function UserManagementPage() {
   const { session } = useAuth();
@@ -27,8 +30,6 @@ export function UserManagementPage() {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [difficultyFilter, setDifficultyFilter] = useState<QuizDifficulty | ''>('');
   const [statusFilter, setStatusFilter] = useState<StudentAccount['status'] | ''>('');
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
   const requestId = useRef(0);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -47,14 +48,26 @@ export function UserManagementPage() {
     return () => window.clearTimeout(timer);
   }, [search]);
 
+  const query = { page, limit: PAGE_SIZE, q: debouncedSearch, difficulty: difficultyFilter, status: statusFilter };
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  // A new search or filter starts again from page 1.
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearch, difficultyFilter, statusFilter]);
+
   const load = useCallback(() => {
     const id = (requestId.current += 1);
     setIsLoading(true);
     setLoadError(null);
-    setPage(1);
-    fetchStudents({ page: 1, q: debouncedSearch, difficulty: difficultyFilter, status: statusFilter })
+    fetchStudents({ page, limit: PAGE_SIZE, q: debouncedSearch, difficulty: difficultyFilter, status: statusFilter })
       .then(({ items, meta }) => {
         if (id !== requestId.current) return;
+        // The last student on a page was removed: step back one page.
+        if (items.length === 0 && page > 1 && meta.total > 0) {
+          setPage(Math.max(1, Math.ceil(meta.total / PAGE_SIZE)));
+          return;
+        }
         setStudents(items);
         setTotal(meta.total);
       })
@@ -65,51 +78,21 @@ export function UserManagementPage() {
       .finally(() => {
         if (id === requestId.current) setIsLoading(false);
       });
-  }, [debouncedSearch, difficultyFilter, statusFilter]);
+  }, [page, debouncedSearch, difficultyFilter, statusFilter]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  // Accounts changed somewhere else (a student signed in, another teacher edited): refresh quietly.
+  // Accounts changed somewhere else (a student signed in, moved up a level, or another teacher edited): refresh quietly.
   useLiveRefresh(() => {
-    fetchStudents({ page: 1, q: debouncedSearch, difficulty: difficultyFilter, status: statusFilter })
+    fetchStudents(query)
       .then(({ items, meta }) => {
-        setStudents((prev) => {
-          const loaded = prev?.length ?? 0;
-          // Keep any extra "Load more" pages the teacher has opened; refresh the first page in place.
-          return prev && loaded > items.length ? [...items, ...prev.slice(items.length).filter((p) => !items.some((i) => i.id === p.id))] : items;
-        });
+        setStudents(items);
         setTotal(meta.total);
       })
       .catch(() => undefined);
   });
-
-  const loadMore = async () => {
-    setIsLoadingMore(true);
-    try {
-      const { items, meta } = await fetchStudents({ page: page + 1, q: debouncedSearch, difficulty: difficultyFilter, status: statusFilter });
-      setStudents((prev) => [...(prev ?? []), ...items.filter((item) => !prev?.some((existing) => existing.id === item.id))]);
-      setTotal(meta.total);
-      setPage(page + 1);
-    } catch (err) {
-      setLoadError(err instanceof ApiRequestError ? err.message : 'Could not load more students.');
-    } finally {
-      setIsLoadingMore(false);
-    }
-  };
-
-  const exportGradebook = async () => {
-    setIsExporting(true);
-    setLoadError(null);
-    try {
-      saveBlob(await downloadGradebook(), 'salita-gradebook.csv');
-    } catch (err) {
-      setLoadError(err instanceof ApiRequestError ? err.message : 'Could not export the gradebook.');
-    } finally {
-      setIsExporting(false);
-    }
-  };
 
   const handleCreate = async (request: CreateStudentRequest) => {
     setFormError(null);
@@ -117,8 +100,9 @@ export function UserManagementPage() {
     setIsSaving(true);
     try {
       const created = await createStudentAccount(request, token);
-      setStudents((prev) => (prev ? [created, ...prev] : [created]));
-      setTotal((count) => count + 1);
+      // New students sort by name, so go back to the first page and reload the list.
+      if (page === 1) load();
+      else setPage(1);
       setSuccessMessage(null);
       setCredentials({ name: created.fullName, username: created.username, password: request.password, reason: 'Account created' });
     } catch (err) {
@@ -138,20 +122,6 @@ export function UserManagementPage() {
       setStudents((prev) => prev?.map((s) => (s.id === updated.id ? updated : s)) ?? null);
     } catch (err) {
       setLoadError(err instanceof ApiRequestError ? err.message : 'Could not update the account.');
-    } finally {
-      setPendingActionId(null);
-    }
-  };
-
-  const handleChangeDifficulty = async (student: StudentAccount, difficulty: QuizDifficulty) => {
-    if (difficulty === student.difficulty) return;
-    setPendingActionId(student.id);
-    setLoadError(null);
-    try {
-      const updated = await updateStudentAccount(student.id, { difficulty }, token);
-      setStudents((prev) => prev?.map((s) => (s.id === updated.id ? updated : s)) ?? null);
-    } catch (err) {
-      setLoadError(err instanceof ApiRequestError ? err.message : 'Could not change the difficulty.');
     } finally {
       setPendingActionId(null);
     }
@@ -180,8 +150,7 @@ export function UserManagementPage() {
     setLoadError(null);
     try {
       await deleteStudentAccount(toDelete.id, token);
-      setStudents((prev) => prev?.filter((s) => s.id !== toDelete.id) ?? null);
-      setTotal((count) => Math.max(0, count - 1));
+      load();
       setSuccessMessage(`${toDelete.fullName}'s account and records were deleted.`);
       setCredentials((current) => (current?.username === toDelete.username ? null : current));
       setToDelete(null);
@@ -209,14 +178,7 @@ export function UserManagementPage() {
       eyebrow="Teacher workspace"
       title="User management"
       subtitle="Create student accounts and manage who can sign in."
-      actions={
-        <>
-          <BackLink />
-          <button type="button" className="btn-secondary btn-sm" disabled={isExporting} onClick={() => void exportGradebook()}>
-            <DownloadIcon className="h-3.5 w-3.5" /> {isExporting ? 'Preparing…' : 'Export gradebook (CSV)'}
-          </button>
-        </>
-      }
+      actions={<BackLink />}
     >
       {successMessage && <Notice tone="success" className="mb-6">{successMessage}</Notice>}
 
@@ -258,16 +220,13 @@ export function UserManagementPage() {
           <div className="surface mt-5 p-6">
             <CreateStudentForm onSubmit={handleCreate} isSaving={isSaving} error={formError} />
           </div>
-          <div className="mt-8">
-            <ImportStudentsPanel onImported={() => load()} />
-          </div>
         </section>
 
         <section aria-labelledby="directory-heading" className="min-w-0">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 id="directory-heading" className="text-xl font-semibold text-parchment">Student directory</h2>
-              <p className="mt-1 text-sm text-muted">Reset passwords and activate or deactivate accounts.</p>
+              <p className="mt-1 text-sm text-muted">Reset passwords and activate or deactivate accounts. Difficulty is set by the system as students pass quizzes.</p>
             </div>
             {students && (
               <div className="flex gap-2">
@@ -315,17 +274,16 @@ export function UserManagementPage() {
                 pendingActionId={pendingActionId}
                 onToggleStatus={handleToggleStatus}
                 onResetPassword={handleResetPassword}
-                onChangeDifficulty={(student, difficulty) => void handleChangeDifficulty(student, difficulty)}
                 onDelete={setToDelete}
               />
             )}
-            {students && !isLoading && !loadError && students.length < total && (
-              <div className="mt-4 flex items-center justify-between gap-3 text-sm text-muted">
-                <span>Showing {students.length} of {total}</span>
-                <button type="button" className="btn-secondary btn-sm" disabled={isLoadingMore} onClick={() => void loadMore()}>
-                  {isLoadingMore ? 'Loading…' : 'Load more'}
-                </button>
-              </div>
+            {students && !isLoading && !loadError && total > PAGE_SIZE && (
+              <>
+                <p className="mt-4 text-center text-xs text-muted">
+                  Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total}
+                </p>
+                <Pagination page={page} pageCount={pageCount} onChange={setPage} label="students" />
+              </>
             )}
           </div>
         </section>

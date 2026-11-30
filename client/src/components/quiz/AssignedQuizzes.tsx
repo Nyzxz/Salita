@@ -12,7 +12,7 @@ import { ApiRequestError } from '../../api/client';
 import { ErrorState } from '../common/ErrorState';
 import { LoadingState } from '../common/LoadingState';
 import { EmptyState } from '../ui/EmptyState';
-import { gradeLabel } from '../ui/GradeSelect';
+import { gradeLabel } from '../../lib/difficulty';
 import { Notice } from '../ui/Notice';
 import { PageIntro } from '../ui/PageIntro';
 import { QuizReview } from './QuizReview';
@@ -320,7 +320,7 @@ export function AssignedQuizzes() {
             <p className="mt-2 text-xs text-muted">Retake: {latestAttempt.penaltyPercent}% was taken off this score.</p>
           ) : null}
           {latestAttempt.feedback && <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-muted">{latestAttempt.feedback}</p>}
-          <button type="button" onClick={() => setSelectedQuiz(null)} className="btn-secondary mt-6">
+          <button type="button" onClick={() => { setLatestAttempt(null); setSelectedQuiz(null); setConfirming(false); setDeadline(null); }} className="btn-secondary mt-6">
             Return to quizzes
           </button>
           {latestAttempt.review && (

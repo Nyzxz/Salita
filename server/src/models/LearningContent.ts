@@ -7,6 +7,7 @@ export type LearningContentType = 'LECTURE' | TaskType;
 export interface LearningContentDocument extends Document {
   type: LearningContentType;
   gradeLevel?: string;
+  difficulty?: string;
   word?: string;
   translation?: string;
   phonetic?: string;
@@ -36,6 +37,7 @@ const rubricSchema = new Schema(
 const learningContentSchema = new Schema<LearningContentDocument>(
   {
     type: { type: String, enum: ['LECTURE', 'ACTIVITY', 'PERFORMANCE_TASK'], required: true, index: true },
+    difficulty: { type: String, enum: ['EASY', 'MEDIUM', 'INTERMEDIATE', 'HARD'] },
     gradeLevel: { type: String, enum: ['ALL', 'Grade 7', 'Grade 8', 'Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'], default: 'ALL' },
     word: { type: String, trim: true, maxlength: 200 },
     translation: { type: String, trim: true, maxlength: 200 },

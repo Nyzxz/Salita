@@ -23,6 +23,10 @@ interface QuizGameTakeProps {
 
 const DEFAULT_FAST_SECONDS = 15;
 
+function window_Seconds(quiz: QuizContent): number {
+  return quiz.questionSeconds ?? DEFAULT_FAST_SECONDS;
+}
+
 /** One question at a time with a progress bar, speed bonus, combo multiplier and sound. */
 export function QuizGameTake({ quiz, layout, answers, flagged, onAnswer, onToggleFlag, onFinish, onXp, xp }: QuizGameTakeProps) {
   const firstOpen = Math.max(0, layout.findIndex(({ questionIndex }) => answers[questionIndex] < 0));
@@ -30,13 +34,14 @@ export function QuizGameTake({ quiz, layout, answers, flagged, onAnswer, onToggl
   const [combo, setCombo] = useState(0);
   const [popup, setPopup] = useState<{ text: string; key: number } | null>(null);
   const [muted, setMutedState] = useState(isMuted());
-  const [elapsed, setElapsed] = useState(0);
+  const [secondsLeft, setSecondsLeft] = useState(window_Seconds(quiz));
+  const barRef = useRef<HTMLDivElement>(null);
   const [timedOut, setTimedOut] = useState<Set<number>>(new Set());
   const timeUp = useRef<() => void>(() => undefined);
   const shownAt = useRef(Date.now());
   const scored = useRef<Set<number>>(new Set(layout.filter(({ questionIndex }) => answers[questionIndex] >= 0).map(({ questionIndex }) => questionIndex)));
 
-  const window_ = quiz.questionSeconds ?? DEFAULT_FAST_SECONDS;
+  const window_ = window_Seconds(quiz);
   const { questionIndex, optionOrder } = layout[step];
   const question = quiz.questions[questionIndex];
   const answered = answers.filter((answer) => answer >= 0).length;
@@ -52,20 +57,31 @@ export function QuizGameTake({ quiz, layout, answers, flagged, onAnswer, onToggl
     else setStep((current) => current + 1);
   };
 
-  // Restart the question clock whenever a new question appears.
+  // The countdown bar is drawn every animation frame (not once a second), so it shrinks smoothly.
   useEffect(() => {
     shownAt.current = Date.now();
-    setElapsed(0);
+    setSecondsLeft(window_);
     let fired = false;
-    const interval = window.setInterval(() => {
+    let frame = 0;
+    let lastWhole = window_;
+    const tick = () => {
       const seconds = (Date.now() - shownAt.current) / 1000;
-      setElapsed(seconds);
+      const fraction = Math.max(0, 1 - seconds / window_);
+      if (barRef.current) barRef.current.style.transform = `scaleX(${fraction})`;
+      const whole = Math.max(0, Math.ceil(window_ - seconds));
+      if (whole !== lastWhole) {
+        lastWhole = whole;
+        setSecondsLeft(whole);
+      }
       if (!fired && seconds >= window_) {
         fired = true;
         timeUp.current();
+        return;
       }
-    }, 250);
-    return () => window.clearInterval(interval);
+      frame = window.requestAnimationFrame(tick);
+    };
+    frame = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frame);
   }, [step, window_]);
 
   const choose = (optionIndex: number) => {
@@ -86,8 +102,6 @@ export function QuizGameTake({ quiz, layout, answers, flagged, onAnswer, onToggl
     setPopup({ text: `+${gained} XP${fast ? ' ⚡ fast' : ''}${nextCombo >= 2 ? ` · ×${multiplier.toFixed(2)} combo` : ''}`, key: Date.now() });
     play(nextCombo >= 2 ? 'combo' : 'select');
   };
-
-  const remaining = Math.max(0, window_ - elapsed);
 
   return (
     <div className="flex flex-col gap-5">
@@ -124,12 +138,9 @@ export function QuizGameTake({ quiz, layout, answers, flagged, onAnswer, onToggl
         <h3 className="mt-3 text-xl font-semibold leading-snug text-parchment">{question.questionText}</h3>
 
         <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-white/10" aria-hidden="true" title="Answer before the bar runs out, or the question is marked unanswered">
-          <div
-            className={`h-full rounded-full transition-[width] duration-200 ${remaining > 0 ? 'bg-gold' : 'bg-white/20'}`}
-            style={{ width: `${(remaining / window_) * 100}%` }}
-          />
+          <div ref={barRef} className="h-full w-full origin-left rounded-full bg-gold will-change-transform" />
         </div>
-        <p className="mt-1 text-[11px] text-muted">{answers[questionIndex] >= 0 ? 'Answer locked in — move on when you are ready' : `⚡ ${Math.ceil(remaining)}s left — answer before the bar runs out`}</p>
+        <p className="mt-1 text-[11px] text-muted">{answers[questionIndex] >= 0 ? 'Answer locked in — move on when you are ready' : `⚡ ${secondsLeft}s left — answer before the bar runs out`}</p>
 
         <div role="radiogroup" aria-label={question.questionText} className="mt-5 grid gap-3 sm:grid-cols-2">
           {optionOrder.map((optionIndex, position) => {
