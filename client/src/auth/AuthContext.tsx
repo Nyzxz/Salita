@@ -12,6 +12,7 @@ import { fetchCurrentUser, loginRequest, logoutRequest } from '../api/auth';
 import { ApiRequestError, onUnauthorized } from '../api/client';
 import { resetStudentBootstrap, startStudentBootstrap, takeBootstrap } from '../lib/bootstrap';
 import { onLive, startLive, stopLive } from '../lib/live';
+import { awardXp, clearLegacyLocalXp, legacyLocalXp, onXpAwarded } from '../lib/xp';
 
 /**
  * The real session token lives in an httpOnly cookie that scripts cannot read, so
@@ -132,6 +133,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     startLive();
     return () => stopLive();
   }, [signedIn]);
+
+  // XP awards (lectures, quizzes) return the fresh profile, so level and difficulty update at once.
+  useEffect(() => {
+    if (!signedIn) return undefined;
+    return onXpAwarded((user) => {
+      setSession((current) => {
+        if (!current || current.user.id !== user.id) return current;
+        const next = { ...current, user };
+        writeHint(next);
+        return next;
+      });
+    });
+  }, [signedIn]);
+
+  // XP earned before it was kept on the server moves over once, so nobody loses progress.
+  const studentId = session?.user.role === 'STUDENT' ? session.user.id : null;
+  useEffect(() => {
+    if (!studentId) return;
+    const legacy = legacyLocalXp(studentId);
+    if (legacy <= 0) return;
+    void awardXp('legacy-local', legacy).then((user) => {
+      if (user) clearLegacyLocalXp(studentId);
+    });
+  }, [studentId]);
 
   // Profile changes made by a teacher (such as a new difficulty) show up without a refresh.
   useEffect(() => {

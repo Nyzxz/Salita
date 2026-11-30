@@ -338,3 +338,12 @@ and editor cruft, so nothing generated gets committed.
 - Analytics: no export button; the Quizzes section is replaced by a Student progress graph (lowest to highest). Progress = share of assigned quizzes passed.
 - New date and time picker (`components/ui/DateTimePicker.tsx`) replaces the browser's date-time field in quizzes, activities, scheduling and bulk actions.
 - No longer used, safe to delete: `components/admin/ImportStudentsPanel.tsx`, `lib/importRows.ts`, `components/ui/GradeSelect.tsx`.
+
+## Update 17 notes — levels, tiers, quiz game, graded count
+- **Level decides difficulty.** XP is now stored on the server (`User.xp`; `POST /api/auth/me?action=xp` with a unique key, so nothing counts twice). 250 XP = 1 level. Level 3 unlocks Medium, level 6 unlocks Hard (`LEVEL_XP`, `MEDIUM_UNLOCK_LEVEL`, `HARD_UNLOCK_LEVEL` in `server/src/difficulty.ts`). Students are promoted automatically, never demoted, and get a notification. The old "finish every quiz with 75%" rule is removed.
+- XP a student earned earlier in the browser is sent once as `legacy-local` (capped at 2000) so nobody loses progress.
+- **Strict gating.** Lectures, quizzes and tasks reach a student only at their own tier or lower. Content with no difficulty counts as Easy (it used to show to everyone), so Easy students never see Medium or Hard material.
+- **Lectures tab** now has one section per unlocked tier (newest tier first) plus a locked hint for the next tier.
+- **Quiz game:** power-ups (Time boost +8s, Double XP, Combo shield; one of each to start, another earned every 3 answers in a row), streak banners at 3/5/8 with a flash and sound, pop/shake animations (respect reduced-motion). Correct answers stay hidden while playing, so there is no 50/50 power-up.
+- **Graded work:** counts one entry per quiz (retakes folded into the best attempt, quizzes that no longer exist are ignored) and one per graded task. My Grades now lists quizzes too, once each.
+- Redeploy both the app and the server.

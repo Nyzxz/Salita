@@ -309,7 +309,7 @@ export function AssignedQuizzes() {
           <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-leaf/15 text-leaf">
             <CheckIcon className="h-6 w-6" />
           </span>
-          <div className="mt-6"><QuizGameResult attempt={latestAttempt} quizXp={quizXp} userId={userId} /></div>
+          <div className="mt-6"><QuizGameResult attempt={latestAttempt} quizXp={quizXp} /></div>
           <h3 className="mt-4 text-xl font-semibold text-parchment">Quiz submitted</h3>
           <p className="mt-1 text-xs text-muted">Your answers are reviewed below. Your teacher can open a retake if you need one.</p>
           <p className="mt-3 font-display text-5xl font-semibold text-gradient-gold">{latestAttempt.percentageScore}%</p>

@@ -18,7 +18,6 @@ import type {
   User,
 } from '../../../shared/src/types.js';
 import { connectDB } from '../config/db.js';
-import { promoteIfReady } from '../dashboard/progression.service.js';
 import { LIMITS } from '../limits.js';
 import { notifyStudentsOfGrade, notifyUsers } from '../notifications/notifications.service.js';
 import { QuizRetake } from '../models/QuizRetake.js';
@@ -425,8 +424,6 @@ export async function submitQuizAttempt(
     reviewable: true,
     ...(penaltyPercent ? { penaltyPercent } : {}),
   });
-  // Everyone starts on Easy; finishing a tier with a good average moves the student up automatically.
-  await promoteIfReady(user.id);
   return { ok: true, data: toAttemptRecord(attempt, { includeReview: true }) };
 }
 

@@ -1,52 +1,55 @@
-import { QuizAttempt } from '../models/QuizAttempt.js';
-import { User as UserModel } from '../models/User.js';
-import { DIFFICULTY_NAMES, nextTier, normalizeTier, quizVisibleToTier, toDifficulty } from '../difficulty.js';
-import { Quiz } from '../models/Quiz.js';
-import { liveFilter } from '../publishing.js';
+import type { User as PublicUser } from '../../../shared/src/types.js';
+import { toPublicUser } from '../auth/auth.service.js';
+import { DIFFICULTY_NAMES, levelForXp, tierForXp, tierRank } from '../difficulty.js';
+import { User } from '../models/User.js';
 import { notifyUsers } from '../notifications/notifications.service.js';
 
-/** A student moves up a tier when every quiz in their current tier is taken and the average best score is at least this. */
-export const PROMOTION_AVERAGE_PERCENT = 75;
+const MAX_AWARD = 150;
+/** One-time import of XP a student earned before XP was kept on the server. */
+const LEGACY_KEY = 'legacy-local';
+const MAX_LEGACY = 2000;
+
+export interface XpAward {
+  key: string;
+  amount: number;
+}
+
+export function parseXpAward(body: unknown): XpAward | null {
+  if (!body || typeof body !== 'object') return null;
+  const { key, amount } = body as Record<string, unknown>;
+  if (typeof key !== 'string' || !/^[A-Za-z0-9:_.-]{1,80}$/.test(key)) return null;
+  if (typeof amount !== 'number' || !Number.isInteger(amount) || amount < 1) return null;
+  if (amount > (key === LEGACY_KEY ? MAX_LEGACY : MAX_AWARD)) return null;
+  return { key, amount };
+}
 
 /**
- * Difficulty is assigned by the system: everyone starts at Easy and moves up one tier once they have
- * finished every quiz in their current tier with a good average. Called after each quiz submission;
- * it never throws, because a quiz result must not fail because of this.
+ * Adds XP to a student, once per key. Difficulty follows level: reaching the Medium or Hard level
+ * moves the student up automatically (never down). Returns the student as the app sees them.
  */
-export async function promoteIfReady(studentId: string): Promise<void> {
-  try {
-    const student = await UserModel.findById(studentId).select('role difficulty').lean();
-    if (!student || student.role !== 'STUDENT') return;
-    const current = toDifficulty(student.difficulty);
-    const upcoming = nextTier(current);
-    if (!upcoming) return;
+export async function awardXp(studentId: string, award: XpAward): Promise<PublicUser | null> {
+  const before = await User.findOneAndUpdate(
+    { _id: studentId, role: 'STUDENT', xpKeys: { $ne: award.key } },
+    { $inc: { xp: award.amount }, $push: { xpKeys: { $each: [award.key], $slice: -1500 } } },
+    { new: true },
+  );
+  // Null means this award was already given (or not a student): return the student unchanged.
+  const record = before ?? (await User.findById(studentId));
+  if (!record) return null;
 
-    const quizzes = await Quiz.find(liveFilter()).select('difficulty').lean();
-    const inTier = quizzes.filter((quiz) => normalizeTier(quiz.difficulty) === current && quizVisibleToTier(quiz.difficulty, current));
-    if (inTier.length === 0) return;
-
-    const attempts = await QuizAttempt.find({ studentId, quizId: { $in: inTier.map((quiz) => quiz._id) } })
-      .select('quizId percentageScore')
-      .lean();
-    const best = new Map<string, number>();
-    for (const attempt of attempts) {
-      const key = String(attempt.quizId);
-      best.set(key, Math.max(best.get(key) ?? 0, attempt.percentageScore));
-    }
-    if (inTier.some((quiz) => !best.has(String(quiz._id)))) return;
-    const average = [...best.values()].reduce((sum, value) => sum + value, 0) / best.size;
-    if (average < PROMOTION_AVERAGE_PERCENT) return;
-
-    // Only move up if the student is still on the tier we checked (two submissions at once).
-    const moved = await UserModel.updateOne({ _id: studentId, difficulty: { $in: [current, null] } }, { $set: { difficulty: upcoming } });
-    if (moved.modifiedCount > 0) {
+  const earned = tierForXp(record.xp ?? 0);
+  if (before && tierRank(earned) > tierRank(record.difficulty)) {
+    record.difficulty = earned;
+    await record.save();
+    try {
       await notifyUsers([studentId], {
-        title: `Level up: ${DIFFICULTY_NAMES[upcoming]}`,
-        link: '/dashboard/student#profile',
-        body: `You finished every ${DIFFICULTY_NAMES[current]} quiz with a ${Math.round(average)}% average. New ${DIFFICULTY_NAMES[upcoming]} content is open to you.`,
+        title: `Level ${levelForXp(record.xp ?? 0)} — ${DIFFICULTY_NAMES[earned]} unlocked`,
+        body: `You reached the level that opens ${DIFFICULTY_NAMES[earned]} lectures and quizzes. Look for the new section in Lectures.`,
+        link: '/dashboard/student#lectures',
       });
+    } catch (error) {
+      console.error('Could not send the level-up notice:', error);
     }
-  } catch (error) {
-    console.error('Could not check for a difficulty promotion:', error);
   }
+  return toPublicUser(record);
 }

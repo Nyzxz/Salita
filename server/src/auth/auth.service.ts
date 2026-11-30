@@ -45,14 +45,14 @@ export function parseLoginRequest(body: unknown): LoginRequest | null {
   return { username: trimmed, password, role };
 }
 
-function toPublicUser(record: UserDocument): User {
+export function toPublicUser(record: UserDocument): User {
   return {
     id: String(record._id),
     username: record.username,
     name: record.fullName,
     role: record.role,
     email: record.email,
-    ...(record.role === 'STUDENT' ? { difficulty: toDifficulty(record.difficulty) } : {}),
+    ...(record.role === 'STUDENT' ? { difficulty: toDifficulty(record.difficulty), xp: record.xp ?? 0 } : {}),
     mustChangePassword: record.mustChangePassword === true,
     ...(record.avatarVersion ? { avatarVersion: record.avatarVersion } : {}),
   };

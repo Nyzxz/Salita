@@ -73,7 +73,7 @@ export function LectureJourney({ lecture, others, onXp, onComplete, onClose }: L
     setStep(next);
     setVisited((previous) => {
       if (previous.has(next)) return previous;
-      onXp(5, 'card');
+      onXp(5, `card-${next}`);
       play('select');
       return new Set(previous).add(next);
     });
@@ -81,7 +81,7 @@ export function LectureJourney({ lecture, others, onXp, onComplete, onClose }: L
 
   const finish = (bonus: number) => {
     setDone(true);
-    onXp(20 + bonus, 'lecture complete');
+    onXp(20 + bonus, 'complete');
     onComplete();
     play('finish');
   };

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { QuizAttemptRecord } from '@shared/types';
 import { play } from '../../lib/sfx';
-import { addXp } from '../../lib/xp';
+import { awardXp } from '../../lib/xp';
 import { Confetti } from '../common/Confetti';
 
 /** The celebration after a quiz: stars, a count-up of XP, best streak of correct answers. */
-export function QuizGameResult({ attempt, quizXp, userId }: { attempt: QuizAttemptRecord; quizXp: number; userId: string }) {
+export function QuizGameResult({ attempt, quizXp }: { attempt: QuizAttemptRecord; quizXp: number }) {
   const review = attempt.review ?? [];
   const correct = review.filter((item) => item.earned > 0).length;
   let best = 0;
@@ -22,7 +22,8 @@ export function QuizGameResult({ attempt, quizXp, userId }: { attempt: QuizAttem
   useEffect(() => {
     if (!awarded.current) {
       awarded.current = true;
-      addXp(userId, total);
+      // One award per attempt: the server ignores a repeat of the same key.
+      if (total > 0) void awardXp(`quiz:${attempt.id}`, Math.min(150, total));
       play(stars >= 2 ? 'finish' : 'good');
     }
     const started = Date.now();
@@ -32,7 +33,7 @@ export function QuizGameResult({ attempt, quizXp, userId }: { attempt: QuizAttem
       if (progress >= 1) window.clearInterval(interval);
     }, 40);
     return () => window.clearInterval(interval);
-  }, [total, userId, stars]);
+  }, [total, attempt.id, stars]);
 
   const headline = stars === 3 ? 'Outstanding!' : stars === 2 ? 'Great job!' : stars === 1 ? 'Good effort!' : 'Keep practising!';
 

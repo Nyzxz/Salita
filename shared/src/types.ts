@@ -26,6 +26,11 @@ export const DIFFICULTY_LABELS: Record<QuizDifficulty, string> = {
 /** A quiz counts as passed at this percentage or higher. */
 export const PASSING_PERCENT = 70;
 
+/** XP per level, and the levels at which harder content opens. Difficulty follows level automatically. */
+export const LEVEL_XP = 250;
+export const MEDIUM_UNLOCK_LEVEL = 10;
+export const HARD_UNLOCK_LEVEL = 20;
+
 export const GRADE_LEVELS = ['Grade 7', 'Grade 8', 'Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'] as const;
 export type GradeLevel = (typeof GRADE_LEVELS)[number];
 
@@ -287,6 +292,8 @@ export interface User {
   email?: string;
   /** Students only: the difficulty tier set by their teacher (Easy by default). */
   difficulty?: QuizDifficulty;
+  /** Students only: total XP earned. Level = 1 + XP / LEVEL_XP, and level decides difficulty. */
+  xp?: number;
   /** True until a student replaces the default password a teacher gave them. */
   mustChangePassword?: boolean;
   /** Set when the user has uploaded a profile picture; changes each time it is replaced. */

@@ -31,11 +31,25 @@ export function tierRank(value: unknown): number {
   return QUIZ_DIFFICULTIES.indexOf(toDifficulty(value));
 }
 
-/** Content with no tier is open to everyone; the rest shows to students on that tier or higher. */
+/** Students see content from their own tier and below; untiered (older) content counts as Easy. */
 export function quizVisibleToTier(contentDifficulty: unknown, studentDifficulty: unknown): boolean {
-  const tier = normalizeTier(contentDifficulty);
-  if (!tier) return true;
-  return tierRank(tier) <= tierRank(studentDifficulty);
+  // Content saved before tiers existed counts as Easy, so a student on Easy never gets Medium or Hard material.
+  return tierRank(contentDifficulty) <= tierRank(studentDifficulty);
+}
+
+/** XP per level and the levels that open Medium and Hard (mirrors shared/src/types.ts). */
+export const LEVEL_XP = 250;
+export const MEDIUM_UNLOCK_LEVEL = 10;
+export const HARD_UNLOCK_LEVEL = 20;
+
+export function levelForXp(xp: number): number {
+  return Math.floor(Math.max(0, xp) / LEVEL_XP) + 1;
+}
+
+/** The difficulty a student has earned at this much XP. */
+export function tierForXp(xp: number): Difficulty {
+  const level = levelForXp(xp);
+  return level >= HARD_UNLOCK_LEVEL ? 'HARD' : level >= MEDIUM_UNLOCK_LEVEL ? 'MEDIUM' : 'EASY';
 }
 
 /** The tier after this one, or undefined at the top. */

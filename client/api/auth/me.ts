@@ -17,6 +17,7 @@ import {
   parseMarkReadRequest,
   streamNotificationEvents,
 } from '../../../server/src/notifications/notifications.service.js';
+import { awardXp, parseXpAward } from '../../../server/src/dashboard/progression.service.js';
 import { getStudentBootstrap } from '../../../server/src/dashboard/bootstrap.service.js';
 import { getAchievements } from '../../../server/src/achievements/achievements.service.js';
 
@@ -29,6 +30,7 @@ function fail(res: VercelResponse, status: number, error: string): void {
  * GET  /api/auth/me                          — who am I
  * PUT  /api/auth/me                          — edit my name / email
  * POST /api/auth/me?action=password          — change my password (sets a fresh session cookie)
+ * POST /api/auth/me?action=xp                — add XP once per key; level decides difficulty
  * POST /api/auth/me?action=logout            — end my session (clears the cookie)
  * GET  /api/auth/me?action=notifications     — my notifications and unread count
  * GET  /api/auth/me?action=bootstrap         — a student's whole first-paint data in one call
@@ -135,6 +137,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     if (user.role === 'STUDENT') await ensureDueSoonReminders(user);
     const body: ApiResponse<NotificationFeed> = { success: true, data: await listNotifications(user.id) };
     res.status(200).json(body);
+    return;
+  }
+
+  if (req.method === 'POST' && req.query.action === 'xp') {
+    const award = parseXpAward(req.body);
+    if (user.role !== 'STUDENT' || !award) {
+      fail(res, 400, 'That XP award is not valid.');
+      return;
+    }
+    const updated = await awardXp(user.id, award);
+    res.status(200).json({ success: true, data: updated });
     return;
   }
 

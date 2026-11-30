@@ -13,6 +13,9 @@ export interface UserDocument extends Document {
   role: UserRole;
   /** Difficulty tier set by the teacher; a missing value means EASY. */
   difficulty?: string;
+  /** Total XP, and the keys of awards already given (so none counts twice). */
+  xp?: number;
+  xpKeys?: string[];
   avatarVersion?: number;
   status: AccountStatus;
   createdAt: Date;
@@ -31,6 +34,8 @@ const userSchema = new Schema<UserDocument>(
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     password: { type: String, required: true, minlength: 6 },
     role: { type: String, enum: ['STUDENT', 'TEACHER'], required: true },
+    xp: { type: Number, default: 0, min: 0 },
+    xpKeys: { type: [String], default: [], select: false },
     difficulty: { type: String, enum: ['EASY', 'MEDIUM', 'INTERMEDIATE', 'HARD'], default: 'EASY' },
     avatarVersion: { type: Number },
     status: { type: String, enum: ['ACTIVE', 'INACTIVE'], default: 'ACTIVE', required: true },

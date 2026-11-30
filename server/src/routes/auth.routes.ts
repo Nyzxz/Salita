@@ -12,6 +12,7 @@ import {
 import { clearSessionCookie } from '../auth/cookies.js';
 import { toCookieSession } from '../auth/sessionResponse.js';
 import { ensureDueSoonReminders, listNotifications, markNotificationsRead, parseMarkReadRequest, streamNotificationEvents } from '../notifications/notifications.service.js';
+import { awardXp, parseXpAward } from '../dashboard/progression.service.js';
 import { getStudentBootstrap } from '../dashboard/bootstrap.service.js';
 import { getAchievements } from '../achievements/achievements.service.js';
 import { clientIpFrom } from '../auth/ipThrottle.js';
@@ -160,6 +161,13 @@ authRouter.post('/me', requireAuthAllowingPasswordChange(), async (req, res, nex
     if (req.query.action === 'logout') {
       res.setHeader('Set-Cookie', clearSessionCookie());
       res.json({ success: true, data: null });
+      return;
+    }
+    if (req.query.action === 'xp') {
+      const award = parseXpAward(req.body);
+      const viewer = res.locals.user as User;
+      if (viewer.role !== 'STUDENT' || !award) throw new ApiError(400, 'That XP award is not valid.');
+      res.json({ success: true, data: await awardXp(viewer.id, award) });
       return;
     }
     if (req.query.action === 'notifications-read') {

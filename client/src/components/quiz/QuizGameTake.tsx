@@ -22,6 +22,17 @@ interface QuizGameTakeProps {
 }
 
 const DEFAULT_FAST_SECONDS = 15;
+const FREEZE_SECONDS = 8;
+
+type PowerUp = 'freeze' | 'double' | 'shield';
+const POWER_UPS: { id: PowerUp; icon: string; label: string; hint: string }[] = [
+  { id: 'freeze', icon: '⏳', label: 'Time boost', hint: `Adds ${FREEZE_SECONDS} seconds to this question` },
+  { id: 'double', icon: '💎', label: 'Double XP', hint: 'Doubles the XP from your next answer' },
+  { id: 'shield', icon: '🛡️', label: 'Combo shield', hint: 'Keeps your combo alive if time runs out' },
+];
+
+/** Streak milestones that get a banner, a sound and a flash. */
+const MILESTONES: Record<number, string> = { 3: '🔥 On fire!', 5: '⚡ Unstoppable!', 8: '🌟 Legendary!' };
 
 function window_Seconds(quiz: QuizContent): number {
   return quiz.questionSeconds ?? DEFAULT_FAST_SECONDS;
@@ -35,6 +46,15 @@ export function QuizGameTake({ quiz, layout, answers, flagged, onAnswer, onToggl
   const [popup, setPopup] = useState<{ text: string; key: number } | null>(null);
   const [muted, setMutedState] = useState(isMuted());
   const [secondsLeft, setSecondsLeft] = useState(window_Seconds(quiz));
+  // Power-ups: each student starts with one of each and earns another every third answer in a row.
+  const [powerUps, setPowerUps] = useState<Record<PowerUp, number>>({ freeze: 1, double: 1, shield: 1 });
+  const [doubleArmed, setDoubleArmed] = useState(false);
+  const [shieldArmed, setShieldArmed] = useState(false);
+  const extraSeconds = useRef(0);
+  const [pulse, setPulse] = useState(0);
+  const [shakeKey, setShakeKey] = useState(0);
+  const [banner, setBanner] = useState<{ text: string; key: number } | null>(null);
+  const [earned, setEarned] = useState<{ text: string; key: number } | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const [timedOut, setTimedOut] = useState<Set<number>>(new Set());
   const timeUp = useRef<() => void>(() => undefined);
@@ -51,8 +71,14 @@ export function QuizGameTake({ quiz, layout, answers, flagged, onAnswer, onToggl
   timeUp.current = () => {
     if (answers[questionIndex] >= 0) return;
     setTimedOut((current) => new Set(current).add(questionIndex));
-    setCombo(0);
-    setPopup({ text: '⏱ Time’s up — marked unanswered', key: Date.now() });
+    if (shieldArmed) {
+      setShieldArmed(false);
+      setPopup({ text: '🛡️ Shield used — combo kept', key: Date.now() });
+    } else {
+      setCombo(0);
+      setPopup({ text: '⏱ Time’s up — marked unanswered', key: Date.now() });
+    }
+    setShakeKey(Date.now());
     if (isLast) onFinish();
     else setStep((current) => current + 1);
   };
@@ -60,20 +86,22 @@ export function QuizGameTake({ quiz, layout, answers, flagged, onAnswer, onToggl
   // The countdown bar is drawn every animation frame (not once a second), so it shrinks smoothly.
   useEffect(() => {
     shownAt.current = Date.now();
+    extraSeconds.current = 0;
     setSecondsLeft(window_);
     let fired = false;
     let frame = 0;
     let lastWhole = window_;
     const tick = () => {
       const seconds = (Date.now() - shownAt.current) / 1000;
-      const fraction = Math.max(0, 1 - seconds / window_);
+      const allowed = window_ + extraSeconds.current;
+      const fraction = Math.max(0, 1 - seconds / allowed);
       if (barRef.current) barRef.current.style.transform = `scaleX(${fraction})`;
-      const whole = Math.max(0, Math.ceil(window_ - seconds));
+      const whole = Math.max(0, Math.ceil(allowed - seconds));
       if (whole !== lastWhole) {
         lastWhole = whole;
         setSecondsLeft(whole);
       }
-      if (!fired && seconds >= window_) {
+      if (!fired && seconds >= allowed) {
         fired = true;
         timeUp.current();
         return;
@@ -96,18 +124,49 @@ export function QuizGameTake({ quiz, layout, answers, flagged, onAnswer, onToggl
     const nextCombo = fast ? combo + 1 : 0;
     const multiplier = 1 + Math.min(nextCombo, 4) * 0.25;
     const base = question.points * 10;
-    const gained = Math.round((base + (fast ? base * 0.5 : 0)) * multiplier);
+    const gained = Math.round((base + (fast ? base * 0.5 : 0)) * multiplier * (doubleArmed ? 2 : 1));
+    if (doubleArmed) setDoubleArmed(false);
     setCombo(nextCombo);
     onXp(gained);
-    setPopup({ text: `+${gained} XP${fast ? ' ⚡ fast' : ''}${nextCombo >= 2 ? ` · ×${multiplier.toFixed(2)} combo` : ''}`, key: Date.now() });
-    play(nextCombo >= 2 ? 'combo' : 'select');
+    setPopup({ text: `+${gained} XP${fast ? ' ⚡ fast' : ''}${nextCombo >= 2 ? ` · ×${multiplier.toFixed(2)} combo` : ''}${doubleArmed ? ' · 💎 ×2' : ''}`, key: Date.now() });
+    setPulse(Date.now());
+    const milestone = MILESTONES[nextCombo];
+    if (milestone) {
+      setBanner({ text: milestone, key: Date.now() });
+      play('finish');
+    } else {
+      play(nextCombo >= 2 ? 'combo' : 'select');
+    }
+    // Every third answer in a row earns a random power-up.
+    if (nextCombo > 0 && nextCombo % 3 === 0) {
+      const reward = POWER_UPS[(nextCombo / 3 - 1) % POWER_UPS.length];
+      setPowerUps((current) => ({ ...current, [reward.id]: current[reward.id] + 1 }));
+      setEarned({ text: `${reward.icon} ${reward.label} earned!`, key: Date.now() });
+    }
+  };
+
+  const usePowerUp = (id: PowerUp) => {
+    if (powerUps[id] <= 0 || answers[questionIndex] >= 0) return;
+    if (id === 'double' && doubleArmed) return;
+    if (id === 'shield' && shieldArmed) return;
+    setPowerUps((current) => ({ ...current, [id]: current[id] - 1 }));
+    if (id === 'freeze') extraSeconds.current += FREEZE_SECONDS;
+    if (id === 'double') setDoubleArmed(true);
+    if (id === 'shield') setShieldArmed(true);
+    play('good');
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="relative flex flex-col gap-5">
+      {banner && (
+        <p key={banner.key} className="pointer-events-none absolute left-1/2 top-10 z-10 -translate-x-1/2 whitespace-nowrap rounded-full bg-gold px-5 py-2 text-lg font-bold text-night shadow-glow motion-safe:animate-float-up" role="status">
+          {banner.text}
+        </p>
+      )}
+      {banner && <span key={`flash-${banner.key}`} aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 bg-gold/20 motion-safe:animate-flash" />}
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="badge-gold" aria-label={`Quest XP ${xp}`}>★ {xp} XP</span>
-        <span className={combo >= 2 ? 'badge-leaf' : 'badge-neutral'}>🔥 Combo ×{(1 + Math.min(combo, 4) * 0.25).toFixed(2)}</span>
+        <span key={pulse} className={`${combo >= 2 ? 'badge-leaf' : 'badge-neutral'} ${pulse ? 'motion-safe:animate-pop' : ''}`}>{combo >= 5 ? '🔥🔥' : '🔥'} Combo ×{(1 + Math.min(combo, 4) * 0.25).toFixed(2)}{combo > 0 ? ` · ${combo} in a row` : ''}</span>
         <span className="badge-neutral">{answered}/{layout.length} answered</span>
         <button
           type="button"
@@ -123,7 +182,7 @@ export function QuizGameTake({ quiz, layout, answers, flagged, onAnswer, onToggl
         <div className="h-full rounded-full bg-gradient-to-r from-gold to-leaf transition-all duration-500" style={{ width: `${(answered / layout.length) * 100}%` }} />
       </div>
 
-      <div key={step} className="animate-fade-in rounded-2xl border border-night-border bg-night-deep/40 p-5 sm:p-7">
+      <div key={`${step}-${shakeKey}`} className={`${shakeKey ? 'motion-safe:animate-shake' : 'animate-fade-in'} rounded-2xl border border-night-border bg-night-deep/40 p-5 sm:p-7`}>
         <div className="flex items-start justify-between gap-3">
           <p className="eyebrow">Question {step + 1} of {layout.length} · {question.points} pt{question.points === 1 ? '' : 's'}</p>
           <button
@@ -136,6 +195,27 @@ export function QuizGameTake({ quiz, layout, answers, flagged, onAnswer, onToggl
           </button>
         </div>
         <h3 className="mt-3 text-xl font-semibold leading-snug text-parchment">{question.questionText}</h3>
+
+        <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Power-ups">
+          {POWER_UPS.map((power) => {
+            const armed = (power.id === 'double' && doubleArmed) || (power.id === 'shield' && shieldArmed);
+            const locked = answers[questionIndex] >= 0;
+            return (
+              <button
+                key={power.id}
+                type="button"
+                title={power.hint}
+                aria-pressed={armed}
+                disabled={powerUps[power.id] <= 0 || locked || armed}
+                onClick={() => usePowerUp(power.id)}
+                className={`rounded-full border px-3 py-1 text-xs transition disabled:cursor-not-allowed disabled:opacity-40 ${armed ? 'border-gold bg-gold/20 text-gold' : 'border-night-border text-muted enabled:hover:border-gold/50 enabled:hover:text-parchment'}`}
+              >
+                {power.icon} {power.label} <span className="font-semibold">×{powerUps[power.id]}</span>{armed ? ' · ready' : ''}
+              </button>
+            );
+          })}
+          {earned && <span key={earned.key} className="self-center text-xs font-medium text-leaf motion-safe:animate-fade-in-up">{earned.text}</span>}
+        </div>
 
         <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-white/10" aria-hidden="true" title="Answer before the bar runs out, or the question is marked unanswered">
           <div ref={barRef} className="h-full w-full origin-left rounded-full bg-gold will-change-transform" />

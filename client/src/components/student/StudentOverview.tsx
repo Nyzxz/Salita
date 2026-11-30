@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { QuizAttemptRecord, QuizContent } from '@shared/types';
 import { fetchMyQuizAttempts, fetchQuizzes } from '../../api/quizzes';
 import { formatDateTime, timeUntil } from '../../lib/dates';
+import { gradedTaskCount, uniqueQuizResults } from '../../lib/gradedWork';
 import { onLive } from '../../lib/live';
 import type { useTasksAndSubmissions } from '../../hooks/useTasksAndSubmissions';
 import { PageIntro } from '../ui/PageIntro';
@@ -48,7 +49,8 @@ export function StudentOverview({ name, learning, onOpen }: StudentOverviewProps
   const tookQuiz = new Set(attempts.map((attempt) => attempt.quizId));
   const quizzesToDo = (quizzes ?? []).filter((quiz) => !tookQuiz.has(quiz.id) || quiz.retakeOpen).length;
   // Graded work counts both graded tasks and finished quizzes.
-  const graded = submissions.filter((submission) => submission.status === 'GRADED').length + tookQuiz.size;
+  // Each quiz counts once, however many times it was taken.
+  const graded = gradedTaskCount(submissions) + uniqueQuizResults(attempts, quizzes).length;
   const now = Date.now();
   const overdue = tasks.filter((task) => !submitted.has(task.id) && new Date(task.dueDate).getTime() < now);
   const latestFeedback = submissions

@@ -9,8 +9,8 @@ import { BookIcon, CheckIcon } from '../common/icons';
 import { EmptyState } from '../ui/EmptyState';
 import { Notice } from '../ui/Notice';
 import { PageIntro } from '../ui/PageIntro';
-import { gradeLabel } from '../../lib/difficulty';
-import { addXp } from '../../lib/xp';
+import { awardXp, nextUnlock } from '../../lib/xp';
+import { difficultyLabel, normalizeTier, tierRank } from '../../lib/difficulty';
 import { LectureJourney } from './LectureJourney';
 
 /** About 200 words a minute, never less than one minute. */
@@ -77,6 +77,47 @@ export function AuthoredLectures() {
     [lectures, lastId, read],
   );
 
+  // Level decides the tier. A student only ever receives lectures at or below their own tier
+  // (the server enforces it); each unlocked tier gets its own section, newest first.
+  const studentTier = session?.user.difficulty ?? 'EASY';
+  const sections = useMemo(() => {
+    const open = (['EASY', 'MEDIUM', 'HARD'] as const).filter((tier) => tierRank(tier) <= tierRank(studentTier));
+    return open
+      .map((tier) => ({ tier, title: tier === 'EASY' ? 'Easy lectures' : `${difficultyLabel(tier)} lectures`, items: lectures.filter((lecture) => normalizeTier(lecture.difficulty) === tier) }))
+      .reverse();
+  }, [lectures, studentTier]);
+  const upcoming = nextUnlock(studentTier);
+
+  const renderCard = (lecture: LectureRecord) => {
+    const isRead = read.has(lecture.id);
+    return (
+              <li id={`lecture-${lecture.id}`} key={lecture.id} className="surface-interactive flex flex-col p-6">
+                <div className="flex items-start justify-between gap-3">
+                  <h4 className="text-xl font-semibold text-parchment">{lecture.word}</h4>
+                  <div className="flex flex-none flex-wrap justify-end gap-1.5">
+                    {isRead && <span className="badge-leaf"><CheckIcon className="h-3 w-3" />Read</span>}
+                    <span className="badge-gold">{difficultyLabel(normalizeTier(lecture.difficulty))}</span>
+                    <span className="badge-neutral capitalize">{lecture.category}</span>
+                  </div>
+                </div>
+                <p className="mt-1.5 text-sm font-medium text-gold">{lecture.translation}</p>
+                <p className="mt-0.5 text-xs italic text-muted">/{lecture.phonetic}/</p>
+                <p className="mt-4 line-clamp-2 text-sm leading-relaxed text-muted">{lecture.historicalContext}</p>
+                <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4">
+                  <span className="text-xs text-muted">{readingMinutes(lecture)} min · up to 80 XP</span>
+                  <span className="flex gap-2">
+                    {isRead && (
+                      <button type="button" className="btn-ghost btn-sm" aria-pressed={isRead} onClick={() => toggleRead(lecture.id)}>Mark unread</button>
+                    )}
+                    <button type="button" className={isRead ? 'btn-secondary btn-sm' : 'btn-primary btn-sm'} onClick={() => openJourney(lecture.id)}>
+                      {isRead ? 'Replay' : lastId === lecture.id ? 'Continue' : 'Start journey'}
+                    </button>
+                  </span>
+                </div>
+              </li>
+    );
+  };
+
   if (journeyLecture) {
     const firstTime = !read.has(journeyLecture.id);
     return (
@@ -84,7 +125,7 @@ export function AuthoredLectures() {
         <LectureJourney
           lecture={journeyLecture}
           others={lectures.filter((other) => other.id !== journeyLecture.id)}
-          onXp={(amount) => { if (firstTime) addXp(userId, amount); }}
+          onXp={(amount, reason) => { if (firstTime) void awardXp(`lecture:${journeyLecture.id}:${reason}`, amount); }}
           onComplete={() => markRead(journeyLecture.id)}
           onClose={() => setOpenId(null)}
         />
@@ -127,37 +168,29 @@ export function AuthoredLectures() {
           description="Lectures your teacher writes will show up here."
         />
       ) : (
-        <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {lectures.map((lecture) => {
-            const isRead = read.has(lecture.id);
-            return (
-              <li id={`lecture-${lecture.id}`} key={lecture.id} className="surface-interactive flex flex-col p-6">
-                <div className="flex items-start justify-between gap-3">
-                  <h3 className="text-xl font-semibold text-parchment">{lecture.word}</h3>
-                  <div className="flex flex-none flex-wrap justify-end gap-1.5">
-                    {isRead && <span className="badge-leaf"><CheckIcon className="h-3 w-3" />Read</span>}
-                    <span className="badge-gold">{gradeLabel(lecture.gradeLevel)}</span>
-                    <span className="badge-neutral capitalize">{lecture.category}</span>
-                  </div>
-                </div>
-                <p className="mt-1.5 text-sm font-medium text-gold">{lecture.translation}</p>
-                <p className="mt-0.5 text-xs italic text-muted">/{lecture.phonetic}/</p>
-                <p className="mt-4 line-clamp-2 text-sm leading-relaxed text-muted">{lecture.historicalContext}</p>
-                <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4">
-                  <span className="text-xs text-muted">{readingMinutes(lecture)} min · up to 80 XP</span>
-                  <span className="flex gap-2">
-                    {isRead && (
-                      <button type="button" className="btn-ghost btn-sm" aria-pressed={isRead} onClick={() => toggleRead(lecture.id)}>Mark unread</button>
-                    )}
-                    <button type="button" className={isRead ? 'btn-secondary btn-sm' : 'btn-primary btn-sm'} onClick={() => openJourney(lecture.id)}>
-                      {isRead ? 'Replay' : lastId === lecture.id ? 'Continue' : 'Start journey'}
-                    </button>
-                  </span>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+        <div className="flex flex-col gap-10">
+          {sections.map((section) => (
+            <div key={section.tier} aria-labelledby={`tier-${section.tier}`} id={`tier-section-${section.tier}`} role="group">
+              <div className="mb-4 flex flex-wrap items-center gap-3">
+                <h3 id={`tier-${section.tier}`} className="text-lg font-semibold text-parchment">{section.title}</h3>
+                {section.tier !== 'EASY' && <span className="badge-gold">Unlocked</span>}
+                <span className="text-xs text-muted">{section.items.length} {section.items.length === 1 ? 'lecture' : 'lectures'}</span>
+              </div>
+              {section.items.length === 0 ? (
+                <p className="text-sm text-muted">Your teacher hasn’t published {difficultyLabel(section.tier)} lectures yet.</p>
+              ) : (
+                <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                  {section.items.map(renderCard)}
+                </ul>
+              )}
+            </div>
+          ))}
+          {upcoming && (
+            <p className="rounded-xl border border-dashed border-white/15 p-4 text-sm text-muted">
+              🔒 {upcoming.name} lectures unlock at level {upcoming.level}. Keep earning XP from lectures and quizzes.
+            </p>
+          )}
+        </div>
       )}
     </section>
   );
