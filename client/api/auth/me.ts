@@ -17,6 +17,7 @@ import {
   parseMarkReadRequest,
   streamNotificationEvents,
 } from '../../../server/src/notifications/notifications.service.js';
+import { getChatMessages, getChatOverview, markChatRead, parseChatSend, sendChatMessage } from '../../../server/src/chat/chat.service.js';
 import { awardXp, parseXpAward } from '../../../server/src/dashboard/progression.service.js';
 import { getStudentBootstrap } from '../../../server/src/dashboard/bootstrap.service.js';
 import { getAchievements } from '../../../server/src/achievements/achievements.service.js';
@@ -30,6 +31,9 @@ function fail(res: VercelResponse, status: number, error: string): void {
  * GET  /api/auth/me                          — who am I
  * PUT  /api/auth/me                          — edit my name / email
  * POST /api/auth/me?action=password          — change my password (sets a fresh session cookie)
+ * GET  /api/auth/me?action=chat              — chat inbox (add &with=<studentId> for one conversation; students: &messages=1)
+ * POST /api/auth/me?action=chat-send         — send a chat message { text, studentId? }
+ * POST /api/auth/me?action=chat-read         — mark a conversation read { studentId? }
  * POST /api/auth/me?action=xp                — add XP once per key; level decides difficulty
  * POST /api/auth/me?action=logout            — end my session (clears the cookie)
  * GET  /api/auth/me?action=notifications     — my notifications and unread count
@@ -127,6 +131,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     return;
   }
 
+  if (req.method === 'GET' && req.query.action === 'chat') {
+    const wantsMessages = typeof req.query.with === 'string' || (user.role === 'STUDENT' && req.query.messages === '1');
+    if (wantsMessages) {
+      const result = await getChatMessages(user, req.query.with);
+      if ('error' in result) {
+        fail(res, result.status, result.error);
+        return;
+      }
+      res.status(200).json({ success: true, data: result.data });
+      return;
+    }
+    res.status(200).json({ success: true, data: await getChatOverview(user) });
+    return;
+  }
+
   if (req.method === 'GET' && req.query.action === 'achievements') {
     const body: ApiResponse<Achievements> = { success: true, data: await getAchievements(user) };
     res.status(200).json(body);
@@ -148,6 +167,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
     const updated = await awardXp(user.id, award);
     res.status(200).json({ success: true, data: updated });
+    return;
+  }
+
+  if (req.method === 'POST' && req.query.action === 'chat-send') {
+    const input = parseChatSend(req.body);
+    if (!input) {
+      fail(res, 400, 'Write a message of up to 1000 characters.');
+      return;
+    }
+    const result = await sendChatMessage(user, input);
+    if ('error' in result) {
+      fail(res, result.status, result.error);
+      return;
+    }
+    res.status(200).json({ success: true, data: result.data });
+    return;
+  }
+
+  if (req.method === 'POST' && req.query.action === 'chat-read') {
+    const studentId = req.body && typeof req.body === 'object' ? (req.body as { studentId?: unknown }).studentId : undefined;
+    const result = await markChatRead(user, studentId);
+    if ('error' in result) {
+      fail(res, result.status, result.error);
+      return;
+    }
+    res.status(200).json({ success: true, data: result.data });
     return;
   }
 

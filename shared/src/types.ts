@@ -459,6 +459,34 @@ export interface UploadAttachmentRequest {
   dataBase64: string;
 }
 
+/** One message in a student–teacher conversation. */
+export interface ChatMessageRecord {
+  id: string;
+  /** The student the conversation belongs to. */
+  studentId: string;
+  senderId: string;
+  senderRole: 'STUDENT' | 'TEACHER';
+  senderName: string;
+  text: string;
+  createdAt: string;
+}
+
+/** A conversation in the inbox. */
+export interface ChatThread {
+  studentId: string;
+  studentName: string;
+  lastMessage: string | null;
+  lastAt: string | null;
+  lastFromRole: 'STUDENT' | 'TEACHER' | null;
+  /** Messages the viewer has not read yet. */
+  unread: number;
+}
+
+export interface ChatOverview {
+  unread: number;
+  threads: ChatThread[];
+}
+
 export interface NotificationRecord {
   id: string;
   title: string;

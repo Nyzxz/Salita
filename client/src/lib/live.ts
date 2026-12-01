@@ -8,6 +8,7 @@ import { useEffect, useRef } from 'react';
 type Listener = () => void;
 
 const listeners = new Set<Listener>();
+const chatListeners = new Set<Listener>();
 let source: EventSource | null = null;
 let connected = false;
 
@@ -26,6 +27,10 @@ export function startLive(): void {
   next.addEventListener('update', () => {
     listeners.forEach((listener) => listener());
   });
+  // Chat has its own event, so a message refreshes the chat and not every page.
+  next.addEventListener('chat', () => {
+    chatListeners.forEach((listener) => listener());
+  });
   // The browser reconnects by itself; until it does, polling takes over.
   next.onerror = () => {
     connected = false;
@@ -42,6 +47,14 @@ export function onLive(listener: Listener): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
+  };
+}
+
+/** Called when a chat message arrives or is read (for this user's conversations). */
+export function onChat(listener: Listener): () => void {
+  chatListeners.add(listener);
+  return () => {
+    chatListeners.delete(listener);
   };
 }
 

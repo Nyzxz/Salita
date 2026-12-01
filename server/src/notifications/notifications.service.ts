@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import type { NotificationFeed } from '../../../shared/src/types.js';
 import { connectDB } from '../config/db.js';
 import { quizVisibleToTier } from '../difficulty.js';
+import { chatSignalKey } from '../chat/chat.service.js';
 import { readSignals, signalKeysFor } from '../live/signals.js';
 import { liveFilter } from '../publishing.js';
 import { LearningContent } from '../models/LearningContent.js';
@@ -167,14 +168,26 @@ export async function streamNotificationEvents(
 ): Promise<void> {
   const { maxMs = 50_000, pollMs = 2_000, heartbeatMs = 15_000 } = options;
   await connectDB();
+  // Two parts: what refreshes the pages, and the chat counter (so a message only refreshes the chat).
   const snapshot = async (): Promise<string> => {
     const userId = viewer.id;
-    const [latest, unread, signals] = await Promise.all([
+    const [latest, unread, signals, chat] = await Promise.all([
       Notification.findOne({ userId }).sort({ createdAt: -1 }).select('createdAt').lean(),
       Notification.countDocuments({ userId, readAt: null }),
       readSignals(signalKeysFor(viewer)),
+      readSignals([chatSignalKey(viewer)]),
     ]);
-    return `${latest ? latest.createdAt.getTime() : 0}:${unread}:${signals}`;
+    return `${latest ? latest.createdAt.getTime() : 0}:${unread}:${signals}|${chat}`;
+  };
+  const partsOf = (value: string): { pages: string; chat: string } => {
+    const [pages = '', chat = ''] = value.split('|');
+    return { pages, chat };
+  };
+  const announce = (previous: string, current: string): void => {
+    const before = partsOf(previous);
+    const now = partsOf(current);
+    if (before.pages !== now.pages) sink.write(`event: update\nid: ${current}\ndata: {}\n\n`);
+    if (before.chat !== now.chat) sink.write(`event: chat\nid: ${current}\ndata: {}\n\n`);
   };
 
   const started = Date.now();
@@ -183,16 +196,19 @@ export async function streamNotificationEvents(
   sink.write('retry: 3000\n\n');
   sink.write(`event: ready\nid: ${lastSeen}\ndata: {}\n\n`);
   // Something changed while the browser was reconnecting: tell it straight away.
-  if (options.lastEventId && options.lastEventId !== lastSeen) sink.write(`event: update\nid: ${lastSeen}\ndata: {}\n\n`);
+  if (options.lastEventId && options.lastEventId !== lastSeen) {
+    sink.write(`event: update\nid: ${lastSeen}\ndata: {}\n\n`);
+    sink.write(`event: chat\nid: ${lastSeen}\ndata: {}\n\n`);
+  }
 
   while (!sink.isClosed() && Date.now() - started < maxMs) {
     await sleep(pollMs);
     if (sink.isClosed()) break;
     const current = await snapshot();
     if (current !== lastSeen) {
+      announce(lastSeen, current);
       lastSeen = current;
       lastWrite = Date.now();
-      sink.write(`event: update\nid: ${current}\ndata: {}\n\n`);
     } else if (Date.now() - lastWrite >= heartbeatMs) {
       lastWrite = Date.now();
       sink.write(': keep-alive\n\n');

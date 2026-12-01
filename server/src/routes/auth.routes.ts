@@ -12,6 +12,7 @@ import {
 import { clearSessionCookie } from '../auth/cookies.js';
 import { toCookieSession } from '../auth/sessionResponse.js';
 import { ensureDueSoonReminders, listNotifications, markNotificationsRead, parseMarkReadRequest, streamNotificationEvents } from '../notifications/notifications.service.js';
+import { getChatMessages, getChatOverview, markChatRead, parseChatSend, sendChatMessage } from '../chat/chat.service.js';
 import { awardXp, parseXpAward } from '../dashboard/progression.service.js';
 import { getStudentBootstrap } from '../dashboard/bootstrap.service.js';
 import { getAchievements } from '../achievements/achievements.service.js';
@@ -80,6 +81,17 @@ authRouter.get('/me', requireAuthAllowingPasswordChange(), async (req, res, next
       if (viewer.role !== 'STUDENT') throw new ApiError(403, 'Your account is not allowed to do that.');
       const body: ApiResponse<StudentBootstrap> = { success: true, data: await getStudentBootstrap(viewer) };
       res.json(body);
+      return;
+    }
+    if (req.query.action === 'chat') {
+      const viewer = res.locals.user as User;
+      if (typeof req.query.with === 'string' || viewer.role === 'STUDENT' && req.query.messages === '1') {
+        const result = await getChatMessages(viewer, req.query.with);
+        if ('error' in result) throw new ApiError(result.status, result.error);
+        res.json({ success: true, data: result.data });
+        return;
+      }
+      res.json({ success: true, data: await getChatOverview(viewer) });
       return;
     }
     if (req.query.action === 'achievements') {
@@ -168,6 +180,21 @@ authRouter.post('/me', requireAuthAllowingPasswordChange(), async (req, res, nex
       const viewer = res.locals.user as User;
       if (viewer.role !== 'STUDENT' || !award) throw new ApiError(400, 'That XP award is not valid.');
       res.json({ success: true, data: await awardXp(viewer.id, award) });
+      return;
+    }
+    if (req.query.action === 'chat-send') {
+      const input = parseChatSend(req.body);
+      if (!input) throw new ApiError(400, 'Write a message of up to 1000 characters.');
+      const result = await sendChatMessage(res.locals.user as User, input);
+      if ('error' in result) throw new ApiError(result.status, result.error);
+      res.json({ success: true, data: result.data });
+      return;
+    }
+    if (req.query.action === 'chat-read') {
+      const studentId = req.body && typeof req.body === 'object' ? (req.body as { studentId?: unknown }).studentId : undefined;
+      const result = await markChatRead(res.locals.user as User, studentId);
+      if ('error' in result) throw new ApiError(result.status, result.error);
+      res.json({ success: true, data: result.data });
       return;
     }
     if (req.query.action === 'notifications-read') {

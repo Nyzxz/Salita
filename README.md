@@ -366,3 +366,12 @@ and editor cruft, so nothing generated gets committed.
 - **UI/UX:** Back button is now bordered; story/origin cards use larger type and context; "Lecture card 2 of 5" label; My Grades has Activities, Performance tasks and Quizzes sections with empty rows; level bar shows "N / 250 XP to Level X" and the streak; badges show progress bars; Review panel has a Retake button when the teacher has opened a retake; avatar picker states and enforces a 5 MB limit.
 - Already existed: task draft autosave ("Draft saved in this browser") and Remove picture.
 - Not done: per-level rewards / intermediate unlocks (needs a design decision) and per-question difficulty tagging (long-term).
+
+## Update 20 notes — floating chat (student ↔ teacher)
+- **Where:** a round chat button fixed bottom-right (24 px; 16 px on phones) on every signed-in student and teacher page, with an unread badge. It opens a panel; on phones the panel is a bottom sheet (85% of the screen height). Controls: **–** minimize (shrinks to a small bar, still shows unread), **✕** close (back to the button), Esc minimizes. Open/minimized state and unsent drafts are kept while you move between pages' tabs and switch conversations.
+- **Student:** one conversation, "Your teacher". **Teacher:** an inbox of all students (unread first, then most recent; search by name), open one to reply, ← to go back. Any teacher can read and answer any student's conversation (shared inbox), and a teacher can also start a conversation.
+- **Real time:** messages arrive through the existing live stream (`/api/auth/me?action=events`) as a separate `chat` event, so a message refreshes only the chat, not every page. Vercel can't hold WebSockets, so this is server-sent events with a ~2 s check; if the stream is down the widget polls about every 30 s.
+- **No new serverless function** (still 11 of 12): `GET/POST /api/auth/me?action=chat | chat-send | chat-read`. New collection `chatmessages` (indexes are created automatically). Counters `chat:<studentId>` and `chat:teachers` live in the existing `signals` collection.
+- Rules: up to 1000 characters per message, 30 messages per minute per person, the latest 100 messages of a conversation are loaded. Messages show sender, time, and auto-scroll to the newest. Enter sends, Shift+Enter adds a line.
+- Not included: file attachments, typing indicators, "seen" ticks for the sender, message deletion, or push/email alerts when the app is closed.
+- Redeploy both the app and the server.
