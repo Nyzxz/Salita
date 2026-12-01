@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { StudentProgressItem, TrendPoint } from '@shared/types';
 
 export type TrendMetric = 'avg' | 'pass';
@@ -7,9 +7,9 @@ export type TrendMetric = 'avg' | 'pass';
 export const LINE_COLORS = ['#22d3ee', '#e8a93c', '#7bc47f', '#e07a5f', '#a78bfa', '#f472b6', '#60a5fa', '#facc15', '#34d399', '#fb923c'];
 export const colorFor = (index: number): string => LINE_COLORS[index % LINE_COLORS.length];
 
-const W = 760;
-const H = 340;
-const PAD = { top: 16, right: 20, bottom: 36, left: 40 };
+/** The chart is drawn at its real width with a fixed, compact height, so it never grows tall. */
+const H = 240;
+const PAD = { top: 12, right: 16, bottom: 30, left: 34 };
 const GRID = [0, 25, 50, 75, 100];
 
 interface Pt {
@@ -72,6 +72,18 @@ interface TrendChartProps {
 
 /** Multi-series smooth line chart: one line per student over the weeks, plus the class average. */
 export function TrendChart({ weeks, students, metric, colorIndex, selectedId, onSelect }: TrendChartProps) {
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(640);
+  useEffect(() => {
+    const node = box.current;
+    if (!node) return undefined;
+    const measure = () => setW(Math.max(280, Math.round(node.clientWidth)));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
   const innerW = W - PAD.left - PAD.right;
   const innerH = H - PAD.top - PAD.bottom;
   const x = (week: number) => PAD.left + (weeks.length <= 1 ? innerW / 2 : (week / (weeks.length - 1)) * innerW);
@@ -88,7 +100,7 @@ export function TrendChart({ weeks, students, metric, colorIndex, selectedId, on
       })),
     // x and y only depend on the weeks count
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [students, metric, weeks.length],
+    [students, metric, weeks.length, W],
   );
 
   const average = useMemo(() => {
@@ -99,15 +111,16 @@ export function TrendChart({ weeks, students, metric, colorIndex, selectedId, on
     });
     return points;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [students, metric, weeks.length]);
+  }, [students, metric, weeks.length, W]);
 
   const anyData = series.some((entry) => entry.points.length > 0);
   const dimmed = selectedId !== null;
-  const everyOther = weeks.length > 8 ? 2 : 1;
+  const everyOther = W < 520 ? 3 : weeks.length > 8 ? 2 : 1;
 
   return (
-    <div className="surface p-3 sm:p-5">
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`Weekly ${metric === 'avg' ? 'average score' : 'pass rate'} for each student over the last ${weeks.length} weeks`}>
+    <div className="surface p-2 sm:p-3">
+      <div ref={box} className="w-full">
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block max-w-full" role="img" aria-label={`Weekly ${metric === 'avg' ? 'average score' : 'pass rate'} for each student over the last ${weeks.length} weeks`}>
         {GRID.map((tick) => (
           <g key={tick}>
             <line x1={PAD.left} x2={W - PAD.right} y1={y(tick)} y2={y(tick)} stroke="currentColor" className="text-white/10" strokeWidth={1} />
@@ -160,6 +173,7 @@ export function TrendChart({ weeks, students, metric, colorIndex, selectedId, on
           <text x={W / 2} y={H / 2} textAnchor="middle" className="fill-muted" fontSize="13">No quiz or task results in these weeks yet.</text>
         )}
       </svg>
+      </div>
     </div>
   );
 }
