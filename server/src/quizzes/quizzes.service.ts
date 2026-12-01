@@ -9,6 +9,7 @@ import type {
   QuizReviewItem,
   QuizStartRecord,
   StudentProgressItem,
+  TrendPoint,
   TierProgress,
   TeacherAnalytics,
   UpdateQuizRequest,
@@ -510,15 +511,32 @@ export async function getAllQuizAttempts(options: { skip?: number; limit?: numbe
 
 const round1 = (value: number): number => Math.round(value * 10) / 10;
 
+const TREND_WEEKS = 12;
+/** A student with no quiz or task for this many days is flagged. */
+const INACTIVE_DAYS = 14;
+/** A drop of this many points between recent and earlier weeks counts as declining. */
+const DECLINE_POINTS = 10;
+
+/** Compares the latest two weeks that have results with the two before them. */
+function directionOf(trend: ({ avgPercent: number } | null)[]): 'UP' | 'DOWN' | 'FLAT' | 'NONE' {
+  const points = trend.filter((point): point is { avgPercent: number } => point !== null).map((point) => point.avgPercent);
+  if (points.length < 2) return 'NONE';
+  const recent = points.slice(-2);
+  const earlier = points.slice(-4, -2);
+  const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+  const change = earlier.length > 0 ? mean(recent) - mean(earlier) : recent[1] - recent[0];
+  return change <= -DECLINE_POINTS ? 'DOWN' : change >= DECLINE_POINTS ? 'UP' : 'FLAT';
+}
+
 /** Class-level results: per-quiz averages with question-by-question item analysis, and per-student progress. */
 export async function getTeacherAnalytics(): Promise<TeacherAnalytics> {
   await connectDB();
   const [attempts, students, graded, allQuizzes, allSubmissions, dueTasks] = await Promise.all([
     QuizAttempt.find().sort({ completedAt: -1 }).limit(5000).lean(),
-    UserModel.find({ role: 'STUDENT' }).select('fullName difficulty').limit(2000).lean(),
-    Submission.find({ status: 'GRADED' }).select('taskId studentId grade').limit(10000).lean(),
+    UserModel.find({ role: 'STUDENT' }).select('fullName difficulty createdAt').limit(2000).lean(),
+    Submission.find({ status: 'GRADED' }).select('taskId studentId grade submittedAt').limit(10000).lean(),
     Quiz.find().select('gradeLevel difficulty dueDate').lean(),
-    Submission.find().select('taskId studentId').limit(20000).lean(),
+    Submission.find().select('taskId studentId submittedAt').limit(20000).lean(),
     LearningContent.find({ type: { $in: ['ACTIVITY', 'PERFORMANCE_TASK'] }, dueDate: { $lt: new Date() } })
       .select('gradeLevel')
       .lean(),
@@ -583,6 +601,24 @@ export async function getTeacherAnalytics(): Promise<TeacherAnalytics> {
     const task = await findActivityTask(taskId);
     if (task) totals.set(taskId, task.totalPoints);
   }
+  // The trend covers the last TREND_WEEKS weeks, Monday to Sunday, oldest first.
+  const DAY = 86_400_000;
+  const today = new Date(nowMs);
+  const thisMonday = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()) - ((today.getUTCDay() + 6) % 7) * DAY;
+  const firstMonday = thisMonday - (TREND_WEEKS - 1) * 7 * DAY;
+  const weeks = Array.from({ length: TREND_WEEKS }, (_, index) => new Date(firstMonday + index * 7 * DAY).toISOString().slice(0, 10));
+  const weekOf = (at: Date | undefined): number => {
+    if (!at) return -1;
+    const index = Math.floor((at.getTime() - firstMonday) / (7 * DAY));
+    return index >= 0 && index < TREND_WEEKS ? index : -1;
+  };
+  const lastActive = new Map<string, number>();
+  const touch = (studentId: string, at: Date | undefined) => {
+    if (at && at.getTime() > (lastActive.get(studentId) ?? 0)) lastActive.set(studentId, at.getTime());
+  };
+  for (const attempt of attempts) touch(String(attempt.studentId), attempt.completedAt);
+  for (const submission of allSubmissions) touch(String(submission.studentId), submission.submittedAt);
+
   const progress: StudentProgressItem[] = students.map((student) => {
     const id = String(student._id);
     const mine = attempts.filter((attempt) => String(attempt.studentId) === id);
@@ -620,6 +656,37 @@ export async function getTeacherAnalytics(): Promise<TeacherAnalytics> {
     ).length;
     const missedTasks = dueTasks.filter((task) => !submittedKeys.has(`${String(task._id)}:${id}`)).length;
     if (missedQuizzes + missedTasks >= 2) atRisk.push(`Missed ${missedQuizzes + missedTasks} deadlines`);
+
+    // Weekly results: quiz attempts and graded tasks, each as a percentage.
+    const buckets: number[][] = Array.from({ length: TREND_WEEKS }, () => []);
+    for (const attempt of mine) {
+      const week = weekOf(attempt.completedAt);
+      if (week >= 0) buckets[week].push(attempt.percentageScore);
+    }
+    for (const submission of work) {
+      const week = weekOf(submission.submittedAt);
+      if (week >= 0) buckets[week].push(((submission.grade ?? 0) / (totals.get(submission.taskId) ?? 1)) * 100);
+    }
+    const trend: (TrendPoint | null)[] = buckets.map((scores) =>
+      scores.length === 0
+        ? null
+        : {
+            avgPercent: round1(scores.reduce((sum, value) => sum + value, 0) / scores.length),
+            passRatePercent: Math.round((scores.filter((value) => value >= PASSING_PERCENT).length / scores.length) * 100),
+            items: scores.length,
+          },
+    );
+    const trendDirection = directionOf(trend);
+    if (trendDirection === 'DOWN') atRisk.push('Scores are dropping week over week');
+
+    // Nothing taken or turned in for two weeks (a brand-new account gets the same grace period).
+    const lastAt = lastActive.get(id) ?? null;
+    const joinedAt = student.createdAt ? new Date(student.createdAt).getTime() : null;
+    const quietSince = lastAt ?? joinedAt;
+    if (quietSince !== null) {
+      const quietDays = Math.floor((nowMs - quietSince) / DAY);
+      if (quietDays >= INACTIVE_DAYS) atRisk.push(lastAt === null ? `No activity since joining (${quietDays} days)` : `No activity for ${quietDays} days`);
+    }
     return {
       studentId: id,
       studentName: student.fullName,
@@ -627,6 +694,9 @@ export async function getTeacherAnalytics(): Promise<TeacherAnalytics> {
       progressPercent: assigned.length ? Math.round((passedAssigned / assigned.length) * 100) : 0,
       tiers,
       atRisk,
+      trend,
+      trendDirection,
+      lastActiveAt: lastAt === null ? null : new Date(lastAt).toISOString(),
       quizzesTaken: new Set(mine.map((attempt) => String(attempt.quizId))).size,
       quizAveragePercent: mine.length ? round1(mine.reduce((sum, attempt) => sum + attempt.percentageScore, 0) / mine.length) : null,
       tasksGraded: work.length,
@@ -638,5 +708,5 @@ export async function getTeacherAnalytics(): Promise<TeacherAnalytics> {
   // Lowest progress first, so the students who need help are at the top.
   progress.sort((a, b) => a.progressPercent - b.progressPercent || a.studentName.localeCompare(b.studentName));
 
-  return { quizzes, students: progress };
+  return { weeks, quizzes, students: progress };
 }

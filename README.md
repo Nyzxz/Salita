@@ -347,3 +347,12 @@ and editor cruft, so nothing generated gets committed.
 - **Quiz game:** power-ups (Time boost +8s, Double XP, Combo shield; one of each to start, another earned every 3 answers in a row), streak banners at 3/5/8 with a flash and sound, pop/shake animations (respect reduced-motion). Correct answers stay hidden while playing, so there is no 50/50 power-up.
 - **Graded work:** counts one entry per quiz (retakes folded into the best attempt, quizzes that no longer exist are ignored) and one per graded task. My Grades now lists quizzes too, once each.
 - Redeploy both the app and the server.
+
+## Update 18 notes — analytics trajectory, studio filter, quiz timer
+- **Quiz timer:** when the bar runs out the quiz always moves on. A picked option is already saved the moment it is clicked, so it counts as submitted; with no pick the question is marked unanswered. (Before, a question you had already answered did not advance when time ran out.)
+- **Student dashboard:** the "Lectures and vocabulary" card is gone (Lectures is still in the tabs).
+- **Content Studio → Published lectures:** All / Easy / Medium / Hard filter and numbered pages, 6 per page.
+- **Class analytics:** the bar graph is replaced by a smooth multi-line chart (`components/analytics/TrendChart.tsx`). One line per student, weekly for the last 12 weeks; each week combines quiz attempts and graded tasks. Switch between **Average score** and **Pass rate (70%+)**; the dashed white line is the class average. Weeks with no results are skipped, so a line joins the weeks that have data. With more than 8 students the chart starts on "Needs attention" (switch to Everyone).
+- **Student table:** Difficulty column removed. Added a Trend arrow. **Needs attention** is now automatic: 14+ days with no quiz or task (a new account gets the same 14-day grace), scores dropping 10+ points over the latest weeks, repeated fails, or missed deadlines. Click a row (or a line / legend name) to open the student's detail panel and isolate their line; click again or Close to go back.
+- Data comes from `getTeacherAnalytics` (`weeks`, and per student `trend`, `trendDirection`, `lastActiveAt`) — no new endpoint or serverless function.
+- Limits: not run in a browser; the trend only covers the last 12 weeks, and a student with a single week of data shows as dots without a line.

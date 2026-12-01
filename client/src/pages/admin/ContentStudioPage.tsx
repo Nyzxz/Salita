@@ -42,8 +42,9 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { DifficultySelect } from '../../components/ui/DifficultySelect';
 import { DateTimePicker } from '../../components/ui/DateTimePicker';
-import { difficultyLabel } from '../../lib/difficulty';
+import { DIFFICULTY_CHOICES, difficultyLabel, normalizeTier } from '../../lib/difficulty';
 import { Notice } from '../../components/ui/Notice';
+import { Pagination } from '../../components/ui/Pagination';
 
 interface DraftQuestion {
   questionText: string;
@@ -100,7 +101,10 @@ function ManageList({
   emptyTitle,
   kind,
   onBulkDone,
+  pageSize,
 }: {
+  /** When set, the list shows this many items per page and gets a difficulty filter. */
+  pageSize?: number;
   kind: 'lecture' | 'task' | 'quiz';
   onBulkDone: () => void;
   heading: string;
@@ -120,6 +124,13 @@ function ManageList({
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkNotice, setBulkNotice] = useState<string | null>(null);
   const [bulkDelete, setBulkDelete] = useState(false);
+  const [tierFilter, setTierFilter] = useState<'ALL' | QuizDifficulty>('ALL');
+  const [page, setPage] = useState(1);
+
+  const filtered = pageSize && tierFilter !== 'ALL' ? items.filter((item) => normalizeTier(item.difficulty) === tierFilter) : items;
+  const pageCount = pageSize ? Math.max(1, Math.ceil(filtered.length / pageSize)) : 1;
+  const safePage = Math.min(page, pageCount);
+  const visible = pageSize ? filtered.slice((safePage - 1) * pageSize, safePage * pageSize) : filtered;
 
   const toggle = (id: string) =>
     setSelected((current) => {
@@ -185,14 +196,32 @@ function ManageList({
           </div>
         </div>
       )}
+      {pageSize && (
+        <div className="mt-4 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by difficulty">
+          {([{ value: 'ALL', label: 'All' }, ...DIFFICULTY_CHOICES] as { value: 'ALL' | QuizDifficulty; label: string }[]).map((choice) => (
+            <button
+              key={choice.value}
+              type="button"
+              aria-pressed={tierFilter === choice.value}
+              onClick={() => { setTierFilter(choice.value); setPage(1); }}
+              className={`rounded-full border px-3 py-1 text-xs transition ${tierFilter === choice.value ? 'border-gold bg-gold/15 text-gold' : 'border-night-border text-muted hover:text-parchment'}`}
+            >
+              {choice.label}
+            </button>
+          ))}
+          <span className="ml-auto text-xs text-muted">{filtered.length} {filtered.length === 1 ? 'lecture' : 'lectures'}</span>
+        </div>
+      )}
       <div className="mt-5">
         {isLoading ? (
           <p className="text-sm text-muted">Loading…</p>
         ) : items.length === 0 ? (
           <EmptyState icon={<BookIcon />} title={emptyTitle} description="Items you publish will be listed here." />
+        ) : filtered.length === 0 ? (
+          <EmptyState icon={<BookIcon />} title="Nothing at this difficulty" description="Choose another difficulty to see more." />
         ) : (
           <ul className="flex flex-col gap-3">
-            {items.map((item) => (
+            {visible.map((item) => (
               <li key={item.id} className={`surface flex items-start justify-between gap-3 p-4 ${editingId === item.id ? 'ring-1 ring-gold/60' : ''}`}>
                 {isStoredId(item.id) && (
                   <input
@@ -222,6 +251,7 @@ function ManageList({
             ))}
           </ul>
         )}
+        {pageSize && <Pagination page={safePage} pageCount={pageCount} onChange={setPage} label="lectures" />}
       </div>
       {bulkDelete && (
         <ConfirmDialog
@@ -705,6 +735,7 @@ function LectureBuilder() {
     <ManageList
       heading="Published lectures"
       kind="lecture"
+      pageSize={6}
       onBulkDone={reload}
       items={lectures.map((lecture) => ({ id: lecture.id, title: lecture.word, detail: lecture.translation, difficulty: lecture.difficulty, draft: lecture.draft, publishAt: lecture.publishAt }))}
       isLoading={isLoading}

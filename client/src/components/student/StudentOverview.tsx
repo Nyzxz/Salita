@@ -154,15 +154,6 @@ export function StudentOverview({ name, learning, onOpen }: StudentOverviewProps
           <p className="mt-2 text-sm leading-relaxed text-muted">{latestFeedback.feedback}</p>
         </div>
       )}
-      <button type="button" onClick={() => onOpen('lectures')} className="surface-interactive flex items-center gap-4 p-5 text-left">
-        <span className="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-leaf/10 text-leaf">
-          <BookIcon className="h-5 w-5" />
-        </span>
-        <span>
-          <span className="block text-sm font-medium text-parchment">Lectures and vocabulary</span>
-          <span className="block text-xs text-muted">Read your teacher’s lessons and explore Filipino words.</span>
-        </span>
-      </button>
     </section>
   );
 }

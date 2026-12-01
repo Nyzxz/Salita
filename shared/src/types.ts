@@ -575,6 +575,22 @@ export interface StudentProgressItem {
   tiers: TierProgress[];
   /** Plain-language reasons this student may need help; empty when all is well. */
   atRisk: string[];
+  /** One entry per week in `TeacherAnalytics.weeks`; null when the student did nothing scored that week. */
+  trend: (TrendPoint | null)[];
+  /** Direction of recent weekly scores. */
+  trendDirection: 'UP' | 'DOWN' | 'FLAT' | 'NONE';
+  /** When the student last took a quiz or turned in work (ISO), or null if never. */
+  lastActiveAt: string | null;
+}
+
+/** A student's results in one week: quiz attempts and graded tasks together. */
+export interface TrendPoint {
+  /** Average score that week (0–100). */
+  avgPercent: number;
+  /** Share of that week's scored items at or above the pass mark (0–100). */
+  passRatePercent: number;
+  /** How many scored items the week holds. */
+  items: number;
 }
 
 export type TierStatus = 'PASSED' | 'IN_PROGRESS' | 'NOT_STARTED';
@@ -591,6 +607,8 @@ export interface TierProgress {
 }
 
 export interface TeacherAnalytics {
+  /** ISO date (Monday) of each week the trend covers, oldest first. */
+  weeks: string[];
   quizzes: QuizAnalyticsItem[];
   students: StudentProgressItem[];
 }

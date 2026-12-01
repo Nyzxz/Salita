@@ -67,9 +67,15 @@ export function QuizGameTake({ quiz, layout, answers, flagged, onAnswer, onToggl
   const answered = answers.filter((answer) => answer >= 0).length;
   const isLast = step === layout.length - 1;
 
-  // When the bar runs out with no answer, the question is marked unanswered and the quiz moves on by itself.
+  // When the bar runs out: a selected option is kept, otherwise the question is marked unanswered; either way the quiz moves on.
+  // An option that is already selected was saved the moment it was picked, so it counts as submitted
+  // and the quiz simply moves on.
   timeUp.current = () => {
-    if (answers[questionIndex] >= 0) return;
+    if (answers[questionIndex] >= 0) {
+      if (isLast) onFinish();
+      else setStep((current) => current + 1);
+      return;
+    }
     setTimedOut((current) => new Set(current).add(questionIndex));
     if (shieldArmed) {
       setShieldArmed(false);
