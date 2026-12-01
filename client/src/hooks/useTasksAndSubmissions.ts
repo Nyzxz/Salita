@@ -27,10 +27,8 @@ export function useTasksAndSubmissions(token: string, polling = true) {
   }, [token]);
 
   useEffect(() => {
-    if (!token) {
-      setIsLoading(false);
-      return;
-    }
+    // No token yet (the page is showing the saved session while it re-checks): keep loading, never show "empty".
+    if (!token) return;
 
     void load();
     if (!polling) return;

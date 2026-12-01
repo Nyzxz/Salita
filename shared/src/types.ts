@@ -505,6 +505,8 @@ export interface Badge {
   title: string;
   description: string;
   earned: boolean;
+  /** How far along a badge that is not earned yet (for example 1 of 3 days). */
+  progress?: { current: number; target: number };
 }
 
 export interface Achievements {

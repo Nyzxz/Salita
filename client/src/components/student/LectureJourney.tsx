@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { LectureRecord } from '@shared/types';
 import { canSpeak, speakFilipino } from '../../lib/speech';
 import { play } from '../../lib/sfx';
@@ -25,6 +25,26 @@ export function storyChunks(text: string): string[] {
   return chunks.length > 0 ? chunks : [text.trim()];
 }
 
+/** The cards of a lecture's journey, in order. */
+export function journeySteps(lecture: LectureRecord): JourneyStep[] {
+  const story = storyChunks(lecture.historicalContext);
+  return [
+    { kind: 'meet' },
+    { kind: 'flip' },
+    ...story.map((text, index) => ({ kind: 'story' as const, text, index, total: story.length })),
+    ...(lecture.etymologyOrigin ? [{ kind: 'origin' as const }] : []),
+    { kind: 'checkpoint' },
+  ];
+}
+
+/** XP is paid once per lecture: 5 per new card after the first, 25 for the checkpoint, 20 for finishing. */
+export const CARD_XP = 5;
+export const CHECKPOINT_XP = 25;
+export const FINISH_XP = 20;
+export function maxLectureXp(lecture: LectureRecord): number {
+  return (journeySteps(lecture).length - 1) * CARD_XP + CHECKPOINT_XP + FINISH_XP;
+}
+
 function shuffled<T>(items: T[]): T[] {
   const copy = [...items];
   for (let i = copy.length - 1; i > 0; i -= 1) {
@@ -38,28 +58,27 @@ interface LectureJourneyProps {
   lecture: LectureRecord;
   /** Other lectures supply wrong answers for the checkpoint. */
   others: LectureRecord[];
+  /** False on a replay: nothing is paid twice, so no XP is shown or promised. */
+  firstTime: boolean;
   onXp: (amount: number, reason: string) => void;
   onComplete: () => void;
   onClose: () => void;
 }
 
 /** A lecture as a short journey: meet the word, flip to reveal, story cards, then a checkpoint. */
-export function LectureJourney({ lecture, others, onXp, onComplete, onClose }: LectureJourneyProps) {
-  const steps = useMemo<JourneyStep[]>(() => {
-    const story = storyChunks(lecture.historicalContext);
-    return [
-      { kind: 'meet' },
-      { kind: 'flip' },
-      ...story.map((text, index) => ({ kind: 'story' as const, text, index, total: story.length })),
-      ...(lecture.etymologyOrigin ? [{ kind: 'origin' as const }] : []),
-      { kind: 'checkpoint' },
-    ];
-  }, [lecture]);
+export function LectureJourney({ lecture, others, firstTime, onXp, onComplete, onClose }: LectureJourneyProps) {
+  const steps = useMemo(() => journeySteps(lecture), [lecture]);
 
-  const options = useMemo(() => {
+  // Shuffled once per journey. The parent re-renders when XP arrives or the list refreshes and hands
+  // down a new `others` array each time; recomputing then would reorder the answers under the student.
+  const optionsFor = useRef<{ id: string; options: string[] } | null>(null);
+  let cached = optionsFor.current;
+  if (!cached || cached.id !== lecture.id) {
     const wrong = shuffled(others.filter((other) => other.translation.toLowerCase() !== lecture.translation.toLowerCase())).slice(0, 3).map((other) => other.translation);
-    return shuffled([lecture.translation, ...wrong]);
-  }, [lecture, others]);
+    cached = { id: lecture.id, options: shuffled([lecture.translation, ...wrong]) };
+    optionsFor.current = cached;
+  }
+  const options = cached.options;
   const hasChoices = options.length >= 3;
 
   const [step, setStep] = useState(0);
@@ -67,21 +86,26 @@ export function LectureJourney({ lecture, others, onXp, onComplete, onClose }: L
   const [picked, setPicked] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [, setVisited] = useState<Set<number>>(new Set([0]));
+  const finished = useRef(false);
+  const earned = useRef({ cards: 0, checkpoint: 0 });
   const current = steps[step];
 
   const goTo = (next: number) => {
     setStep(next);
     setVisited((previous) => {
       if (previous.has(next)) return previous;
-      onXp(5, `card-${next}`);
+      onXp(CARD_XP, `card-${next}`);
+      earned.current.cards += CARD_XP;
       play('select');
       return new Set(previous).add(next);
     });
   };
 
-  const finish = (bonus: number) => {
+  const finish = () => {
+    if (finished.current) return;
+    finished.current = true;
     setDone(true);
-    onXp(20 + bonus, 'complete');
+    onXp(FINISH_XP, 'complete');
     onComplete();
     play('finish');
   };
@@ -90,7 +114,8 @@ export function LectureJourney({ lecture, others, onXp, onComplete, onClose }: L
     if (picked) return;
     setPicked(option);
     if (option === lecture.translation) {
-      onXp(25, 'checkpoint');
+      onXp(CHECKPOINT_XP, 'checkpoint');
+      earned.current.checkpoint = CHECKPOINT_XP;
       play('good');
     }
   };
@@ -99,10 +124,23 @@ export function LectureJourney({ lecture, others, onXp, onComplete, onClose }: L
     return (
       <div className="surface relative animate-scale-in overflow-hidden p-8 text-center">
         <Confetti />
-        <p className="eyebrow">Lecture complete</p>
-        <h3 className="mt-2 text-2xl font-semibold text-parchment">You learned “{lecture.word}”!</h3>
-        <p className="mt-2 text-sm text-muted">It is marked as read. Keep going — the next word is waiting.</p>
-        <button type="button" className="btn-primary mt-6" onClick={onClose}>Back to lectures</button>
+        {/* Text sits above the confetti layer, on its own backing, so it stays readable. */}
+        <div className="relative z-10 mx-auto max-w-md rounded-2xl bg-night-deep/85 p-6">
+          <p className="eyebrow">Lecture complete</p>
+          <h3 className="mt-2 text-2xl font-semibold text-parchment">You learned “{lecture.word}”!</h3>
+          <p className="mt-2 text-sm text-muted">It is marked as read. Keep going — the next word is waiting.</p>
+          {firstTime ? (
+            <dl className="mx-auto mt-5 max-w-xs space-y-1.5 text-left text-sm" aria-label="XP earned">
+              <div className="flex justify-between"><dt className="text-muted">Story cards</dt><dd className="font-medium text-parchment">+{earned.current.cards} XP</dd></div>
+              <div className="flex justify-between"><dt className="text-muted">Checkpoint</dt><dd className="font-medium text-parchment">{earned.current.checkpoint > 0 ? `+${earned.current.checkpoint} XP` : 'missed — 0 XP'}</dd></div>
+              <div className="flex justify-between"><dt className="text-muted">Finishing</dt><dd className="font-medium text-parchment">+{FINISH_XP} XP</dd></div>
+              <div className="flex justify-between border-t border-white/10 pt-1.5"><dt className="font-medium text-parchment">Total</dt><dd className="font-semibold text-gold">+{earned.current.cards + earned.current.checkpoint + FINISH_XP} XP</dd></div>
+            </dl>
+          ) : (
+            <p className="mt-4 text-xs text-muted">You already earned XP for this lecture, so a replay doesn’t pay again.</p>
+          )}
+          <button type="button" className="btn-primary mt-6" onClick={onClose}>Back to lectures</button>
+        </div>
       </div>
     );
   }
@@ -111,7 +149,7 @@ export function LectureJourney({ lecture, others, onXp, onComplete, onClose }: L
     <div className="surface animate-fade-in p-5 sm:p-8" aria-live="polite">
       <div className="flex items-center justify-between gap-3">
         <button type="button" className="btn-ghost btn-sm -ml-2" onClick={onClose}>← All lectures</button>
-        <span className="text-xs text-muted">Card {step + 1} of {steps.length}</span>
+        <span className="text-xs text-muted">Lecture card {step + 1} of {steps.length}</span>
       </div>
       <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={step + 1}>
         <div className="h-full rounded-full bg-gold transition-all duration-300" style={{ width: `${((step + 1) / steps.length) * 100}%` }} />
@@ -155,18 +193,19 @@ export function LectureJourney({ lecture, others, onXp, onComplete, onClose }: L
         {current.kind === 'story' && (
           <>
             <p className="eyebrow">Story · {current.index + 1}/{current.total}</p>
-            <div className="mt-4 max-w-xl text-left sm:text-center"><RichText text={current.text} className="text-base text-parchment/90" /></div>
+            <div className="mt-4 max-w-xl text-left sm:text-center"><RichText text={current.text} className="text-lg leading-relaxed text-parchment/90 sm:text-xl" /></div>
           </>
         )}
         {current.kind === 'origin' && (
           <>
             <p className="eyebrow">Where it comes from</p>
-            <span className="badge-gold mt-4 text-base">{lecture.etymologyOrigin}</span>
+            <span className="badge-gold mt-5 px-5 py-2 text-2xl">{lecture.etymologyOrigin}</span>
+            <p className="mt-5 max-w-sm text-sm text-muted">“{lecture.word}” means “{lecture.translation}”. Knowing where it comes from helps you remember it.</p>
           </>
         )}
         {current.kind === 'checkpoint' && (
           <div className="w-full max-w-md">
-            <p className="eyebrow">Checkpoint · +25 XP</p>
+            <p className="eyebrow">Checkpoint{firstTime ? ` · +${CHECKPOINT_XP} XP` : ''}</p>
             {hasChoices ? (
               <>
                 <h3 className="mt-3 text-xl font-semibold text-parchment">What does “{lecture.word}” mean?</h3>
@@ -188,7 +227,7 @@ export function LectureJourney({ lecture, others, onXp, onComplete, onClose }: L
                     );
                   })}
                 </ul>
-                {picked && <p className="mt-4 text-sm text-muted">{picked === lecture.translation ? 'Correct! +25 XP' : `Not quite — it means “${lecture.translation}”.`}</p>}
+                {picked && <p className="mt-4 text-sm text-muted">{picked === lecture.translation ? (firstTime ? `Correct! +${CHECKPOINT_XP} XP` : 'Correct!') : `Not quite — it means “${lecture.translation}”.`}</p>}
               </>
             ) : (
               <>
@@ -204,11 +243,11 @@ export function LectureJourney({ lecture, others, onXp, onComplete, onClose }: L
       </div>
 
       <div className="mt-6 flex items-center justify-between gap-3">
-        <button type="button" className="btn-ghost" disabled={step === 0} onClick={() => goTo(step - 1)}>Back</button>
+        <button type="button" className="btn-secondary" disabled={step === 0} onClick={() => goTo(step - 1)}>← Back</button>
         {current.kind !== 'checkpoint' ? (
           <button type="button" className="btn-primary" onClick={() => goTo(step + 1)}>Next</button>
         ) : (
-          <button type="button" className="btn-primary" disabled={picked === null} onClick={() => finish(0)}>Finish lecture (+20 XP)</button>
+          <button type="button" className="btn-primary" disabled={picked === null} onClick={finish}>Finish lecture{firstTime ? ` (+${FINISH_XP} XP)` : ''}</button>
         )}
       </div>
     </div>

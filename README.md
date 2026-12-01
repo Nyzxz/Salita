@@ -356,3 +356,13 @@ and editor cruft, so nothing generated gets committed.
 - **Student table:** Difficulty column removed. Added a Trend arrow. **Needs attention** is now automatic: 14+ days with no quiz or task (a new account gets the same 14-day grace), scores dropping 10+ points over the latest weeks, repeated fails, or missed deadlines. Click a row (or a line / legend name) to open the student's detail panel and isolate their line; click again or Close to go back.
 - Data comes from `getTeacherAnalytics` (`weeks`, and per student `trend`, `trendDirection`, `lastActiveAt`) — no new endpoint or serverless function.
 - Limits: not run in a browser; the trend only covers the last 12 weeks, and a student with a single week of data shows as dots without a line.
+
+## Update 19 notes — Student QA audit fixes
+- **H1 XP:** the "up to 80 XP" copy was wrong. A lecture pays 5 XP per new card after the first, 25 for a correct checkpoint and 20 for finishing, so a 5-card lecture is 65 max; the card now shows the real maximum, and the completion screen lists a breakdown. XP is paid once per lecture (server ignores repeats); a replay says so and shows no XP. The Finish button can't fire twice.
+- **H2 loading:** Lectures now show skeleton cards until the first fetch ends, and a "Try again" error state; My Grades waits for both tasks and quizzes. (Activities, Performance tasks and Quizzes already had loaders; the hook no longer reports "loaded" before a session exists.)
+- **H3 checkpoint:** answer options are shuffled once per lecture journey. Before, any re-render (e.g. XP arriving) reshuffled them. Answers are graded by text, not position, so grading itself was not wrong.
+- **H4 badges:** "X cleared" counts a quiz with no difficulty as Easy (same rule as gating) and now shows progress (passed/total). The screenshot showed an older "All grades" quiz.
+- **H5:** completion text sits above the confetti on its own backing.
+- **UI/UX:** Back button is now bordered; story/origin cards use larger type and context; "Lecture card 2 of 5" label; My Grades has Activities, Performance tasks and Quizzes sections with empty rows; level bar shows "N / 250 XP to Level X" and the streak; badges show progress bars; Review panel has a Retake button when the teacher has opened a retake; avatar picker states and enforces a 5 MB limit.
+- Already existed: task draft autosave ("Draft saved in this browser") and Remove picture.
+- Not done: per-level rewards / intermediate unlocks (needs a design decision) and per-question difficulty tagging (long-term).

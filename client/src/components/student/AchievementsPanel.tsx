@@ -55,6 +55,14 @@ export function AchievementsPanel() {
           >
             <p className="font-medium">{badge.earned ? '★ ' : '☆ '}{badge.title}</p>
             <p className="text-xs text-muted">{badge.description}</p>
+            {!badge.earned && badge.progress && (
+              <div className="mt-2" aria-label={`${badge.progress.current} of ${badge.progress.target}`}>
+                <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                  <div className="h-full rounded-full bg-gold/70" style={{ width: `${(badge.progress.current / badge.progress.target) * 100}%` }} />
+                </div>
+                <p className="mt-1 text-[11px] text-muted">{badge.progress.current}/{badge.progress.target}</p>
+              </div>
+            )}
           </li>
         ))}
       </ul>

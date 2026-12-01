@@ -6,6 +6,8 @@ import { squareJpegBase64 } from '../../lib/imageResize';
 import { Avatar } from '../common/Avatar';
 import { CameraIcon } from '../common/icons';
 
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
+
 /** Big profile picture with a camera button to choose a new one, and an option to remove it. */
 export function AvatarUploader({ accent = 'leaf', children }: { accent?: 'gold' | 'leaf'; children?: ReactNode }) {
   const { session, updateUser } = useAuth();
@@ -20,6 +22,10 @@ export function AvatarUploader({ accent = 'leaf', children }: { accent?: 'gold' 
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
+    if (file.size > MAX_AVATAR_BYTES) {
+      setError('That picture is larger than 5 MB. Choose a smaller one.');
+      return;
+    }
     setError(null);
     setBusy(true);
     try {
@@ -66,7 +72,7 @@ export function AvatarUploader({ accent = 'leaf', children }: { accent?: 'gold' 
       <div className="min-w-0 flex-1">
         {children}
         {!children && <p className="text-sm font-medium text-parchment">Profile picture</p>}
-        <p className="mt-0.5 text-xs text-muted">{busy ? 'Saving…' : 'JPG or PNG. It is cropped to a square.'}</p>
+        <p className="mt-0.5 text-xs text-muted">{busy ? 'Uploading and saving…' : 'JPG or PNG, up to 5 MB. It is cropped to a square.'}</p>
         {user.avatarVersion ? (
           <button type="button" onClick={() => void handleRemove()} disabled={busy} className="mt-1 text-xs text-clay hover:underline">
             Remove picture

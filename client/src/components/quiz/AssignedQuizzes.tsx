@@ -381,6 +381,16 @@ export function AssignedQuizzes() {
             <button type="button" className="btn-ghost btn-sm" onClick={() => setReviewing(null)}>Close</button>
           </div>
           <QuizReview attempt={reviewing} />
+          {(() => {
+            const quiz = quizzes.find((item) => item.id === reviewing.quizId);
+            return quiz?.retakeOpen ? (
+              <button type="button" className="btn-primary mt-6" disabled={isStarting} onClick={() => { setReviewing(null); void beginQuiz(quiz); }}>
+                Retake quiz
+              </button>
+            ) : (
+              <p className="mt-6 text-xs text-muted">Want another try? Your teacher opens a retake; when they do, a Retake button appears here.</p>
+            );
+          })()}
         </div>
       )}
     </section>

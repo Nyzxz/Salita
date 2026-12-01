@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { LectureRecord } from '@shared/types';
 import { useAuth } from '../../auth/AuthContext';
 import { fetchLectures } from '../../api/content';
@@ -7,11 +7,12 @@ import { ApiRequestError } from '../../api/client';
 import { loadString, loadStringSet, saveString, saveStringSet } from '../../lib/localSet';
 import { BookIcon, CheckIcon } from '../common/icons';
 import { EmptyState } from '../ui/EmptyState';
-import { Notice } from '../ui/Notice';
 import { PageIntro } from '../ui/PageIntro';
 import { awardXp, nextUnlock } from '../../lib/xp';
 import { difficultyLabel, normalizeTier, tierRank } from '../../lib/difficulty';
-import { LectureJourney } from './LectureJourney';
+import { LectureJourney, maxLectureXp } from './LectureJourney';
+import { CardGridSkeleton } from '../ui/Skeleton';
+import { ErrorState } from '../common/ErrorState';
 
 /** About 200 words a minute, never less than one minute. */
 function readingMinutes(lecture: LectureRecord): number {
@@ -26,19 +27,22 @@ export function AuthoredLectures() {
   const lastKey = `salita.lectures.last.${userId}`;
   const [lectures, setLectures] = useState<LectureRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // The empty state may only appear after the first fetch has finished.
+  const [loaded, setLoaded] = useState(false);
   const [read, setRead] = useState<Set<string>>(() => loadStringSet(readKey));
   const [lastId, setLastId] = useState<string | null>(() => loadString(lastKey));
   const [openId, setOpenId] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
+  const load = useCallback(() => {
+    setError(null);
     fetchLectures(session?.token ?? '')
-      .then((items) => { if (active) setLectures(items); })
+      .then((items) => { setLectures(items); setLoaded(true); })
       .catch((cause: unknown) => {
-        if (active) setError(cause instanceof ApiRequestError ? cause.message : 'Could not load teacher lectures.');
+        setError(cause instanceof ApiRequestError ? cause.message : 'Could not load teacher lectures.');
+        setLoaded(true);
       });
-    return () => { active = false; };
   }, [session?.token]);
+  useEffect(load, [load]);
 
   // New or edited lectures appear without a refresh.
   useLiveRefresh(() => {
@@ -104,7 +108,7 @@ export function AuthoredLectures() {
                 <p className="mt-0.5 text-xs italic text-muted">/{lecture.phonetic}/</p>
                 <p className="mt-4 line-clamp-2 text-sm leading-relaxed text-muted">{lecture.historicalContext}</p>
                 <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4">
-                  <span className="text-xs text-muted">{readingMinutes(lecture)} min · up to 80 XP</span>
+                  <span className="text-xs text-muted">{readingMinutes(lecture)} min{isRead ? '' : ` · up to ${maxLectureXp(lecture)} XP`}</span>
                   <span className="flex gap-2">
                     {isRead && (
                       <button type="button" className="btn-ghost btn-sm" aria-pressed={isRead} onClick={() => toggleRead(lecture.id)}>Mark unread</button>
@@ -125,6 +129,7 @@ export function AuthoredLectures() {
         <LectureJourney
           lecture={journeyLecture}
           others={lectures.filter((other) => other.id !== journeyLecture.id)}
+          firstTime={firstTime}
           onXp={(amount, reason) => { if (firstTime) void awardXp(`lecture:${journeyLecture.id}:${reason}`, amount); }}
           onComplete={() => markRead(journeyLecture.id)}
           onClose={() => setOpenId(null)}
@@ -141,12 +146,12 @@ export function AuthoredLectures() {
         title="Teacher lectures"
         description="Words, translations, and cultural context from your teacher."
       />
-      {error && <Notice tone="error">{error}</Notice>}
+      {error && <ErrorState message={error} onRetry={load} />}
 
       {lectures.length > 0 && (
-        <div className="surface flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="surface flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:gap-5">
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium text-parchment">{readCount} of {lectures.length} lectures read</p>
+            <p className="text-sm font-medium text-parchment">{readCount} of {lectures.length} lectures read <span className="font-normal text-muted">· each lecture is a short journey of cards</span></p>
             <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuemin={0} aria-valuemax={lectures.length} aria-valuenow={readCount}>
               <div className="h-full rounded-full bg-leaf transition-all" style={{ width: `${(readCount / lectures.length) * 100}%` }} />
             </div>
@@ -161,7 +166,9 @@ export function AuthoredLectures() {
         </div>
       )}
 
-      {lectures.length === 0 && !error ? (
+      {!loaded ? (
+        <CardGridSkeleton count={6} />
+      ) : lectures.length === 0 && !error ? (
         <EmptyState
           icon={<BookIcon />}
           title="No lectures published yet"

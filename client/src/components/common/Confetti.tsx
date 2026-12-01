@@ -18,7 +18,7 @@ export function Confetti({ pieces = 36 }: { pieces?: number }) {
   );
   if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return null;
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-full overflow-hidden">
+    <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-0 h-full overflow-hidden">
       <style>{`@keyframes salita-fall { from { transform: translate(0,-20px) rotate(0); opacity: 1 } to { transform: translate(var(--drift), 420px) rotate(540deg); opacity: 0 } }`}</style>
       {items.map((item, index) => (
         <span
