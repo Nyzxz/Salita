@@ -382,3 +382,14 @@ and editor cruft, so nothing generated gets committed.
 - **Server enforcement:** `startQuiz` and `submitQuizAttempt` both run the prerequisite check (`whyBlocked` → `prerequisiteBlock`), so a locked quiz can't be started or submitted through the URL or API (403 "Finish the required lectures first…").
 - **What counts as completed:** finishing the lecture journey calls `POST /api/auth/me?action=lecture-complete` (stored in the new `lecturecompletions` collection). Lectures already finished since update 17 count automatically (their XP key); lectures only remembered in the browser are sent once when the student opens Lectures. Manual "mark read" does not exist, so the only way is the journey. Existing quizzes have no prerequisites and behave as before.
 - Limits: completion is reported by the app when the journey is finished, so a determined student could call that endpoint directly (same as XP); the server cannot prove someone read a lecture. Lectures that are deleted, drafted or above the student's tier are ignored, so a quiz never stays locked on something unreachable. No new serverless function (still 11 of 12). Redeploy app and server.
+
+## Update 22 notes — Student quizzes list refactor
+
+- **Three ordered sections:** Available → Locked → Completed (each with a count).
+- **Available:** uniform 2-column grid (`grid-cols-1 md:grid-cols-2`), equal-height image-free cards: title, chips (difficulty, question count, "10+ XP per answer"), a Last-score bar, and one button (Start / Continue when a saved draft exists / Start retake). Closed quizzes show a disabled "Quiz closed".
+- **Pre-start screen:** clicking Start opens a briefing with the description, time limit, seconds per question, closing date and retake note. The timer only starts on "Begin quiz".
+- **Locked:** compact rows: lock badge, title, progress bar "X of Y lectures", and a button "Continue with “<next lecture>”" that opens that lecture's journey directly (via `sessionStorage` key `salita.openLecture`, read by `AuthoredLectures`).
+- **Completed:** one-line rows: title, score, completion date, "Review answers".
+- **Score bar:** new `components/quiz/ScoreBar.tsx` (fill = score; green ≥75, gold ≥50, red below; empty track with "—" before the first attempt).
+- **Chat button:** now a labelled pill ("Ask teacher" for students, "Messages" for teachers) on sm+ screens; on phones it stays a round icon with a hover/focus tooltip and an aria-label.
+- Client-only change; no server or function-count changes. Not run in a browser here.

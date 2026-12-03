@@ -57,6 +57,18 @@ export function AuthoredLectures() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  // A locked quiz can send the student straight to their next unfinished lecture.
+  useEffect(() => {
+    if (!loaded) return;
+    let id: string | null = null;
+    try {
+      id = window.sessionStorage.getItem('salita.openLecture');
+      if (id) window.sessionStorage.removeItem('salita.openLecture');
+    } catch { /* ignore */ }
+    if (id && lectures.some((lecture) => lecture.id === id)) openJourney(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
+
   // Quizzes that opened because the student just finished a lecture (shown on the completion screen).
   const [unlocked, setUnlocked] = useState<{ id: string; title: string }[]>([]);
   const finishLecture = (id: string) => {

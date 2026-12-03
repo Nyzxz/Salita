@@ -216,10 +216,15 @@ function ChatPanel() {
       <button
         type="button"
         onClick={() => setMode('open')}
-        aria-label={total > 0 ? `Open messages, ${total} unread` : 'Open messages'}
-        className="fixed bottom-4 right-4 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-gold text-night shadow-xl transition hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold sm:bottom-6 sm:right-6"
+        aria-label={total > 0 ? `${isTeacher ? 'Open messages' : 'Ask your teacher'}, ${total} unread` : isTeacher ? 'Open messages' : 'Ask your teacher'}
+        title={isTeacher ? 'Messages' : 'Ask your teacher'}
+        className="group fixed bottom-4 right-4 z-50 flex h-14 items-center justify-center gap-2 rounded-full bg-gold px-4 text-night shadow-xl transition hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold sm:bottom-6 sm:right-6"
       >
         <ChatIcon />
+        <span className="hidden text-sm font-semibold sm:inline">{isTeacher ? 'Messages' : 'Ask teacher'}</span>
+        <span role="tooltip" className="pointer-events-none absolute bottom-full right-0 mb-2 whitespace-nowrap rounded-lg bg-night-deep px-2.5 py-1 text-xs font-medium text-parchment opacity-0 shadow-lg ring-1 ring-night-border transition group-hover:opacity-100 group-focus-visible:opacity-100 sm:hidden">
+          {isTeacher ? 'Messages' : 'Ask your teacher'}
+        </span>
         {total > 0 && <span className="absolute -right-1 -top-1"><Badge count={total} /></span>}
       </button>
     );

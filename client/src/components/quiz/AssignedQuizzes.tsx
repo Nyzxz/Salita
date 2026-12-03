@@ -12,7 +12,8 @@ import { ApiRequestError } from '../../api/client';
 import { ErrorState } from '../common/ErrorState';
 import { LoadingState } from '../common/LoadingState';
 import { EmptyState } from '../ui/EmptyState';
-import { gradeLabel } from '../../lib/difficulty';
+import { difficultyLabel, normalizeTier } from '../../lib/difficulty';
+import { ScoreBar } from './ScoreBar';
 import { Notice } from '../ui/Notice';
 import { PageIntro } from '../ui/PageIntro';
 import { QuizReview } from './QuizReview';
@@ -109,6 +110,8 @@ export function AssignedQuizzes() {
   const [error, setError] = useState<string | null>(null);
   const [isStarting, setIsStarting] = useState(false);
   const [reviewing, setReviewing] = useState<QuizAttemptRecord | null>(null);
+  /** The quiz whose pre-start screen is open. */
+  const [briefing, setBriefing] = useState<QuizContent | null>(null);
   /** Server-decided closing time (ms since epoch) for a timed quiz. */
   const [deadline, setDeadline] = useState<number | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
@@ -164,6 +167,7 @@ export function AssignedQuizzes() {
       const started = await startQuiz(quiz.id, token);
       setDeadline(started.expiresAt ? new Date(started.expiresAt).getTime() : null);
       setSelectedQuiz(quiz);
+      setBriefing(null);
       // The server keeps the original clock for a quiz that is still running, so picking up
       // where the student left off (after a refresh) is safe.
       const draft = loadQuizDraft(userId, quiz);
@@ -338,6 +342,30 @@ export function AssignedQuizzes() {
             </div>
           )}
         </div>
+      ) : briefing ? (
+        <div className="surface flex animate-fade-in flex-col gap-5 p-6 sm:p-8">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted">Before you start</p>
+            <h3 className="mt-1 text-2xl font-semibold text-parchment">{briefing.title}</h3>
+            {briefing.description ? <p className="mt-3 text-sm leading-relaxed text-muted">{briefing.description}</p> : null}
+          </div>
+          <ul className="flex flex-wrap gap-2">
+            <li className="badge-gold">{difficultyLabel(normalizeTier(briefing.difficulty))}</li>
+            <li className="badge-neutral">{briefing.questions.length} questions</li>
+            <li className="badge-neutral"><ClockIcon className="h-3 w-3" />{briefing.timeLimitMinutes ? `${briefing.timeLimitMinutes} min limit` : 'No time limit'}</li>
+            {briefing.questionSeconds ? <li className="badge-neutral">{briefing.questionSeconds}s per question</li> : null}
+            <li className="badge-neutral">{briefing.dueDate ? `Closes ${formatDateTime(briefing.dueDate)}` : 'No closing date'}</li>
+          </ul>
+          {briefing.retakeOpen ? <p className="text-sm text-muted">This is a retake: 1–5% comes off your score.</p> : null}
+          {briefing.timeLimitMinutes ? <p className="text-sm text-muted">The clock starts when you press the button below.</p> : null}
+          <div className="flex flex-wrap gap-3">
+            <button type="button" className="btn-primary" disabled={isStarting} onClick={() => void beginQuiz(briefing)}>
+              {isStarting ? 'Starting…' : hasQuizDraft(userId, briefing.id) ? 'Continue quiz' : 'Begin quiz'}
+              <ArrowRightIcon className="h-3.5 w-3.5" />
+            </button>
+            <button type="button" className="btn-ghost" onClick={() => setBriefing(null)}>Back to quizzes</button>
+          </div>
+        </div>
       ) : quizzes.length === 0 ? (
         <EmptyState icon={<QuizIcon />} title="No quizzes yet" description="When your teacher publishes a quiz, it will appear here." />
       ) : (
@@ -348,68 +376,119 @@ export function AssignedQuizzes() {
             <button type="button" className="btn-ghost btn-sm" onClick={() => setJustUnlocked([])}>Dismiss</button>
           </div>
         )}
-        <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {quizzes.map((quiz) => {
+        {(() => {
+          const infoFor = (quiz: QuizContent) => {
             const previousAttempts = attempts.filter((attempt) => attempt.quizId === quiz.id);
             const previous = previousAttempts[0];
             const isClosed = quiz.dueDate ? new Date(quiz.dueDate).getTime() < Date.now() : false;
             const isDone = previousAttempts.length > 0 && !quiz.retakeOpen;
-            const isBlocked = isClosed || isDone;
-            const fresh = justUnlocked.includes(quiz.id);
-            if (quiz.locked) {
-              const { remaining, total } = quiz.locked;
-              return (
-                <li key={quiz.id} className="flex flex-col rounded-2xl border border-dashed border-white/20 bg-white/[0.02] p-6">
-                  <div className="flex items-start justify-between gap-3">
-                    <h3 className="text-lg font-semibold text-parchment">{quiz.title}</h3>
-                    <span className="badge-neutral flex-none">🔒 Locked</span>
-                  </div>
-                  <p className="mt-1 text-sm text-muted">Finish {remaining.length === 1 ? 'this lecture' : `these ${remaining.length} lectures`} to unlock this quiz ({total - remaining.length} of {total} done):</p>
-                  <ul className="mt-3 flex-1 space-y-1 text-sm text-parchment">
-                    {remaining.map((lecture) => <li key={lecture.id}>• {lecture.title}</li>)}
-                  </ul>
-                  <button type="button" className="btn-secondary btn-sm mt-5 self-start" onClick={() => { window.location.hash = 'lectures'; }}>
-                    Go to lectures <ArrowRightIcon className="h-3.5 w-3.5" />
-                  </button>
-                </li>
-              );
-            }
-            return (
-              <li key={quiz.id} className={`surface-interactive flex flex-col p-6 ${fresh ? 'ring-2 ring-gold/70' : ''}`}>
-                <div className="flex items-start justify-between gap-3">
-                  <h3 className="text-lg font-semibold text-parchment">{quiz.title}</h3>
-                  {fresh && <span className="badge-gold flex-none motion-safe:animate-pop">🔓 Ready!</span>}
-                </div>
-                <p className="mt-1 flex-1 text-sm text-muted">{quiz.description}</p>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <span className="badge-gold">{gradeLabel(quiz.gradeLevel)}</span>
-                  <span className="badge-neutral">{quiz.questions.length} questions</span>
-                  <span className="badge-neutral"><ClockIcon className="h-3 w-3" />{quiz.timeLimitMinutes ? `${quiz.timeLimitMinutes} min` : 'No time limit'}</span>
-                  {previous ? <span className="badge-leaf">Last score {previous.percentageScore}%</span> : null}
-                  {quiz.dueDate ? (
-                    <span className={isClosed ? 'badge-clay' : 'badge-neutral'}>
-                      {isClosed ? 'Closed' : 'Due'} {formatDateTime(quiz.dueDate)}
-                    </span>
-                  ) : (
-                    <span className="badge-neutral">No closing date</span>
-                  )}
-                  {quiz.retakeOpen ? <span className="badge-gold">Retake unlocked · 1–5% comes off your score</span> : null}
-                  {isDone ? <span className="badge-neutral">Completed</span> : null}
-                </div>
-                {isDone && previous ? (
-                  <button type="button" onClick={() => setReviewing(previous)} className="btn-secondary btn-sm mt-5 self-start">
-                    Review my answers
-                  </button>
+            return { previous, isClosed, isDone };
+          };
+          const available = quizzes.filter((quiz) => !quiz.locked && !infoFor(quiz).isDone);
+          const locked = quizzes.filter((quiz) => quiz.locked);
+          const completed = quizzes.filter((quiz) => !quiz.locked && infoFor(quiz).isDone);
+          const openLecture = (id: string) => {
+            try { window.sessionStorage.setItem('salita.openLecture', id); } catch { /* the lectures page still opens */ }
+            window.location.hash = 'lectures';
+          };
+          return (
+            <>
+              <section aria-labelledby="quizzes-available" className="flex flex-col gap-3">
+                <h3 id="quizzes-available" className="text-sm font-semibold uppercase tracking-wide text-muted">Available ({available.length})</h3>
+                {available.length === 0 ? (
+                  <p className="rounded-2xl border border-white/10 p-4 text-sm text-muted">Nothing to take right now.</p>
                 ) : (
-                  <button type="button" onClick={() => void beginQuiz(quiz)} disabled={isStarting || isBlocked} className="btn-primary btn-sm mt-5 self-start">
-                    {isClosed ? 'Quiz closed' : hasQuizDraft(userId, quiz.id) ? 'Resume quiz' : quiz.retakeOpen ? 'Start retake' : 'Start quiz'}
-                    {!isBlocked && <ArrowRightIcon className="h-3.5 w-3.5" />}
-                  </button>
+                  <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    {available.map((quiz) => {
+                      const { previous, isClosed } = infoFor(quiz);
+                      const fresh = justUnlocked.includes(quiz.id);
+                      const draft = hasQuizDraft(userId, quiz.id);
+                      return (
+                        <li key={quiz.id} className={`surface-interactive flex h-full flex-col gap-4 p-5 ${fresh ? 'ring-2 ring-gold/70' : ''}`}>
+                          <div className="flex items-start justify-between gap-3">
+                            <h4 className="line-clamp-2 min-h-[3rem] text-lg font-semibold text-parchment">{quiz.title}</h4>
+                            {fresh && <span className="badge-gold flex-none motion-safe:animate-pop">🔓 Ready!</span>}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <span className="badge-gold">{difficultyLabel(normalizeTier(quiz.difficulty))}</span>
+                            <span className="badge-neutral">{quiz.questions.length} questions</span>
+                            <span className="badge-neutral">10+ XP per answer</span>
+                            {quiz.retakeOpen ? <span className="badge-gold">Retake</span> : null}
+                            {isClosed ? <span className="badge-clay">Closed</span> : null}
+                          </div>
+                          <div className="mt-auto flex flex-col gap-4">
+                            <ScoreBar percent={previous ? previous.percentageScore : null} />
+                            <button type="button" onClick={() => setBriefing(quiz)} disabled={isStarting || isClosed} className="btn-primary btn-sm w-full justify-center">
+                              {isClosed ? 'Quiz closed' : draft ? 'Continue' : quiz.retakeOpen ? 'Start retake' : 'Start'}
+                              {!isClosed && <ArrowRightIcon className="h-3.5 w-3.5" />}
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 )}
-              </li>
-            );
-          })}
-        </ul>
+              </section>
+
+              {locked.length > 0 && (
+                <section aria-labelledby="quizzes-locked" className="flex flex-col gap-3">
+                  <h3 id="quizzes-locked" className="text-sm font-semibold uppercase tracking-wide text-muted">Locked ({locked.length})</h3>
+                  <ul className="flex flex-col gap-2">
+                    {locked.map((quiz) => {
+                      const { remaining, total } = quiz.locked!;
+                      const done = total - remaining.length;
+                      const next = remaining[0];
+                      return (
+                        <li key={quiz.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border border-dashed border-white/20 bg-white/[0.02] px-4 py-3">
+                          <span className="badge-neutral flex-none" aria-label="Locked">🔒</span>
+                          <span className="min-w-0 flex-1 basis-40 truncate font-semibold text-parchment" title={quiz.title}>{quiz.title}</span>
+                          <div className="flex w-full flex-col gap-1 sm:w-48">
+                            <span
+                              role="progressbar"
+                              aria-label={`${done} of ${total} lectures finished`}
+                              aria-valuemin={0}
+                              aria-valuemax={total}
+                              aria-valuenow={done}
+                              className="h-2 overflow-hidden rounded-full bg-white/10"
+                            >
+                              <span className="block h-full rounded-full bg-gold" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+                            </span>
+                            <span className="text-xs text-muted">{done} of {total} lectures</span>
+                          </div>
+                          {next && (
+                            <button type="button" className="btn-secondary btn-sm max-w-full" onClick={() => openLecture(next.id)}>
+                              <span className="truncate">{done > 0 ? 'Continue with' : 'Start with'} “{next.title}”</span>
+                              <ArrowRightIcon className="h-3.5 w-3.5 flex-none" />
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              )}
+
+              {completed.length > 0 && (
+                <section aria-labelledby="quizzes-completed" className="flex flex-col gap-3">
+                  <h3 id="quizzes-completed" className="text-sm font-semibold uppercase tracking-wide text-muted">Completed ({completed.length})</h3>
+                  <ul className="flex flex-col gap-2">
+                    {completed.map((quiz) => {
+                      const { previous } = infoFor(quiz);
+                      return (
+                        <li key={quiz.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-white/10 px-4 py-3">
+                          <span className="min-w-0 flex-1 basis-40 truncate font-semibold text-parchment" title={quiz.title}>{quiz.title}</span>
+                          <span className="text-sm font-semibold text-leaf">{previous.percentageScore}%</span>
+                          <span className="text-xs text-muted">{formatDateTime(previous.completedAt)}</span>
+                          <button type="button" onClick={() => setReviewing(previous)} className="btn-ghost btn-sm">Review answers</button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              )}
+            </>
+          );
+        })()}
         </>
       )}
 
