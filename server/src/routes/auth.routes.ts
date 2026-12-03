@@ -13,6 +13,7 @@ import { clearSessionCookie } from '../auth/cookies.js';
 import { toCookieSession } from '../auth/sessionResponse.js';
 import { ensureDueSoonReminders, listNotifications, markNotificationsRead, parseMarkReadRequest, streamNotificationEvents } from '../notifications/notifications.service.js';
 import { getChatMessages, getChatOverview, markChatRead, parseChatSend, sendChatMessage } from '../chat/chat.service.js';
+import { completeLectures, parseLectureComplete } from '../quizzes/prerequisites.js';
 import { awardXp, parseXpAward } from '../dashboard/progression.service.js';
 import { getStudentBootstrap } from '../dashboard/bootstrap.service.js';
 import { getAchievements } from '../achievements/achievements.service.js';
@@ -180,6 +181,14 @@ authRouter.post('/me', requireAuthAllowingPasswordChange(), async (req, res, nex
       const viewer = res.locals.user as User;
       if (viewer.role !== 'STUDENT' || !award) throw new ApiError(400, 'That XP award is not valid.');
       res.json({ success: true, data: await awardXp(viewer.id, award) });
+      return;
+    }
+    if (req.query.action === 'lecture-complete') {
+      const viewer = res.locals.user as User;
+      const ids = parseLectureComplete(req.body);
+      if (viewer.role !== 'STUDENT' || !ids) throw new ApiError(400, 'That lecture could not be marked as finished.');
+      const sync = (req.body as { sync?: unknown }).sync === true;
+      res.json({ success: true, data: await completeLectures(viewer, ids, !sync) });
       return;
     }
     if (req.query.action === 'chat-send') {

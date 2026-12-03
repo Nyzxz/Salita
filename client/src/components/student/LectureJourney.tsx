@@ -62,11 +62,13 @@ interface LectureJourneyProps {
   firstTime: boolean;
   onXp: (amount: number, reason: string) => void;
   onComplete: () => void;
+  /** Quizzes that opened because of this lecture (the server tells us a moment after finishing). */
+  unlockedQuizzes?: { id: string; title: string }[];
   onClose: () => void;
 }
 
 /** A lecture as a short journey: meet the word, flip to reveal, story cards, then a checkpoint. */
-export function LectureJourney({ lecture, others, firstTime, onXp, onComplete, onClose }: LectureJourneyProps) {
+export function LectureJourney({ lecture, others, firstTime, onXp, onComplete, unlockedQuizzes = [], onClose }: LectureJourneyProps) {
   const steps = useMemo(() => journeySteps(lecture), [lecture]);
 
   // Shuffled once per journey. The parent re-renders when XP arrives or the list refreshes and hands
@@ -138,6 +140,13 @@ export function LectureJourney({ lecture, others, firstTime, onXp, onComplete, o
             </dl>
           ) : (
             <p className="mt-4 text-xs text-muted">You already earned XP for this lecture, so a replay doesn’t pay again.</p>
+          )}
+          {unlockedQuizzes.length > 0 && (
+            <div className="mt-5 animate-scale-in rounded-xl border border-gold/50 bg-gold/10 p-4 text-left" role="status">
+              <p className="text-sm font-semibold text-gold">🔓 {unlockedQuizzes.length === 1 ? 'A quiz just unlocked!' : `${unlockedQuizzes.length} quizzes just unlocked!`}</p>
+              <ul className="mt-1 text-sm text-parchment">{unlockedQuizzes.map((quiz) => <li key={quiz.id}>• {quiz.title}</li>)}</ul>
+              <button type="button" className="btn-primary btn-sm mt-3" onClick={() => { window.location.hash = 'quizzes'; }}>Go to quizzes</button>
+            </div>
           )}
           <button type="button" className="btn-primary mt-6" onClick={onClose}>Back to lectures</button>
         </div>

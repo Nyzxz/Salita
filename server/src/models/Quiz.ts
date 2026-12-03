@@ -17,6 +17,9 @@ export interface IQuiz extends Document {
   randomize: boolean;
   difficulty?: string;
   questionSeconds?: number;
+  /** Lectures a student must finish first, and whether all lectures of this quiz's tier count too. */
+  requiredLectureIds?: Types.ObjectId[];
+  requireTierLectures?: boolean;
   publishAt?: Date | null;
   isDraft?: boolean;
   gradeLevel?: string;
@@ -44,6 +47,8 @@ const quizSchema = new Schema<IQuiz>(
     dueDate: { type: Date, default: null },
     randomize: { type: Boolean, default: false },
     questionSeconds: { type: Number, min: 5, max: 120 },
+    requiredLectureIds: { type: [Schema.Types.ObjectId], default: [] },
+    requireTierLectures: { type: Boolean, default: false },
     publishAt: { type: Date },
     isDraft: { type: Boolean, default: false },
     difficulty: { type: String, enum: ['EASY', 'MEDIUM', 'INTERMEDIATE', 'HARD'] },

@@ -18,6 +18,7 @@ import {
   streamNotificationEvents,
 } from '../../../server/src/notifications/notifications.service.js';
 import { getChatMessages, getChatOverview, markChatRead, parseChatSend, sendChatMessage } from '../../../server/src/chat/chat.service.js';
+import { completeLectures, parseLectureComplete } from '../../../server/src/quizzes/prerequisites.js';
 import { awardXp, parseXpAward } from '../../../server/src/dashboard/progression.service.js';
 import { getStudentBootstrap } from '../../../server/src/dashboard/bootstrap.service.js';
 import { getAchievements } from '../../../server/src/achievements/achievements.service.js';
@@ -31,6 +32,7 @@ function fail(res: VercelResponse, status: number, error: string): void {
  * GET  /api/auth/me                          — who am I
  * PUT  /api/auth/me                          — edit my name / email
  * POST /api/auth/me?action=password          — change my password (sets a fresh session cookie)
+ * POST /api/auth/me?action=lecture-complete — a student finished lecture(s); may unlock quizzes ({ lectureId } or { lectureIds, sync })
  * GET  /api/auth/me?action=chat              — chat inbox (add &with=<studentId> for one conversation; students: &messages=1)
  * POST /api/auth/me?action=chat-send         — send a chat message { text, studentId? }
  * POST /api/auth/me?action=chat-read         — mark a conversation read { studentId? }
@@ -167,6 +169,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
     const updated = await awardXp(user.id, award);
     res.status(200).json({ success: true, data: updated });
+    return;
+  }
+
+  if (req.method === 'POST' && req.query.action === 'lecture-complete') {
+    const ids = parseLectureComplete(req.body);
+    if (user.role !== 'STUDENT' || !ids) {
+      fail(res, 400, 'That lecture could not be marked as finished.');
+      return;
+    }
+    const sync = (req.body as { sync?: unknown }).sync === true;
+    res.status(200).json({ success: true, data: await completeLectures(user, ids, !sync) });
     return;
   }
 

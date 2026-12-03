@@ -112,6 +112,15 @@ export function AssignedQuizzes() {
   /** Server-decided closing time (ms since epoch) for a timed quiz. */
   const [deadline, setDeadline] = useState<number | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  // Quizzes that were locked a moment ago and just opened (the student finished the last required lecture).
+  const [justUnlocked, setJustUnlocked] = useState<string[]>([]);
+  const lockedBefore = useRef<Set<string>>(new Set());
+  const applyQuizzes = (list: QuizContent[], announce: boolean) => {
+    const opened = list.filter((quiz) => !quiz.locked && lockedBefore.current.has(quiz.id)).map((quiz) => quiz.id);
+    lockedBefore.current = new Set(list.filter((quiz) => quiz.locked).map((quiz) => quiz.id));
+    if (announce && opened.length > 0) setJustUnlocked((current) => [...new Set([...current, ...opened])]);
+    setQuizzes(list);
+  };
   const answersRef = useRef<number[]>([]);
   answersRef.current = answers;
 
@@ -122,7 +131,7 @@ export function AssignedQuizzes() {
   useLiveRefresh(() => {
     Promise.all([fetchQuizzes(token), fetchMyQuizAttempts(token)])
       .then(([quizList, attemptList]) => {
-        setQuizzes(quizList);
+        applyQuizzes(quizList, true);
         if (!quizOpen.current) setAttempts(attemptList);
       })
       .catch(() => undefined);
@@ -133,7 +142,7 @@ export function AssignedQuizzes() {
     Promise.all([fetchQuizzes(token), fetchMyQuizAttempts(token)])
       .then(([quizList, attemptList]) => {
         if (!active) return;
-        setQuizzes(quizList);
+        applyQuizzes(quizList, false);
         setAttempts(attemptList);
       })
       .catch((cause: unknown) => {
@@ -332,6 +341,13 @@ export function AssignedQuizzes() {
       ) : quizzes.length === 0 ? (
         <EmptyState icon={<QuizIcon />} title="No quizzes yet" description="When your teacher publishes a quiz, it will appear here." />
       ) : (
+        <>
+        {justUnlocked.length > 0 && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gold/50 bg-gold/10 p-4 text-sm text-parchment">
+            <span>🔓 <strong>{quizzes.filter((quiz) => justUnlocked.includes(quiz.id)).map((quiz) => quiz.title).join(', ') || 'A quiz'}</strong> is now ready — you finished its lectures.</span>
+            <button type="button" className="btn-ghost btn-sm" onClick={() => setJustUnlocked([])}>Dismiss</button>
+          </div>
+        )}
         <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {quizzes.map((quiz) => {
             const previousAttempts = attempts.filter((attempt) => attempt.quizId === quiz.id);
@@ -339,9 +355,31 @@ export function AssignedQuizzes() {
             const isClosed = quiz.dueDate ? new Date(quiz.dueDate).getTime() < Date.now() : false;
             const isDone = previousAttempts.length > 0 && !quiz.retakeOpen;
             const isBlocked = isClosed || isDone;
+            const fresh = justUnlocked.includes(quiz.id);
+            if (quiz.locked) {
+              const { remaining, total } = quiz.locked;
+              return (
+                <li key={quiz.id} className="flex flex-col rounded-2xl border border-dashed border-white/20 bg-white/[0.02] p-6">
+                  <div className="flex items-start justify-between gap-3">
+                    <h3 className="text-lg font-semibold text-parchment">{quiz.title}</h3>
+                    <span className="badge-neutral flex-none">🔒 Locked</span>
+                  </div>
+                  <p className="mt-1 text-sm text-muted">Finish {remaining.length === 1 ? 'this lecture' : `these ${remaining.length} lectures`} to unlock this quiz ({total - remaining.length} of {total} done):</p>
+                  <ul className="mt-3 flex-1 space-y-1 text-sm text-parchment">
+                    {remaining.map((lecture) => <li key={lecture.id}>• {lecture.title}</li>)}
+                  </ul>
+                  <button type="button" className="btn-secondary btn-sm mt-5 self-start" onClick={() => { window.location.hash = 'lectures'; }}>
+                    Go to lectures <ArrowRightIcon className="h-3.5 w-3.5" />
+                  </button>
+                </li>
+              );
+            }
             return (
-              <li key={quiz.id} className="surface-interactive flex flex-col p-6">
-                <h3 className="text-lg font-semibold text-parchment">{quiz.title}</h3>
+              <li key={quiz.id} className={`surface-interactive flex flex-col p-6 ${fresh ? 'ring-2 ring-gold/70' : ''}`}>
+                <div className="flex items-start justify-between gap-3">
+                  <h3 className="text-lg font-semibold text-parchment">{quiz.title}</h3>
+                  {fresh && <span className="badge-gold flex-none motion-safe:animate-pop">🔓 Ready!</span>}
+                </div>
                 <p className="mt-1 flex-1 text-sm text-muted">{quiz.description}</p>
                 <div className="mt-4 flex flex-wrap gap-2">
                   <span className="badge-gold">{gradeLabel(quiz.gradeLevel)}</span>
@@ -372,6 +410,7 @@ export function AssignedQuizzes() {
             );
           })}
         </ul>
+        </>
       )}
 
       {reviewing && (

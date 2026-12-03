@@ -47,7 +47,7 @@ export function StudentOverview({ name, learning, onOpen }: StudentOverviewProps
   const open = (type: 'ACTIVITY' | 'PERFORMANCE_TASK') =>
     tasks.filter((task) => task.type === type && !submitted.has(task.id)).length;
   const tookQuiz = new Set(attempts.map((attempt) => attempt.quizId));
-  const quizzesToDo = (quizzes ?? []).filter((quiz) => !tookQuiz.has(quiz.id) || quiz.retakeOpen).length;
+  const quizzesToDo = (quizzes ?? []).filter((quiz) => !quiz.locked && (!tookQuiz.has(quiz.id) || quiz.retakeOpen)).length;
   // Graded work counts both graded tasks and finished quizzes.
   // Each quiz counts once, however many times it was taken.
   const graded = gradedTaskCount(submissions) + uniqueQuizResults(attempts, quizzes).length;

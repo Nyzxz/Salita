@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LectureRecord } from '@shared/types';
 import { useAuth } from '../../auth/AuthContext';
 import { fetchLectures } from '../../api/content';
@@ -8,6 +8,7 @@ import { loadString, loadStringSet, saveString, saveStringSet } from '../../lib/
 import { BookIcon, CheckIcon } from '../common/icons';
 import { EmptyState } from '../ui/EmptyState';
 import { PageIntro } from '../ui/PageIntro';
+import { completeLecture, syncCompletedLectures } from '../../api/lectureProgress';
 import { awardXp, nextUnlock } from '../../lib/xp';
 import { difficultyLabel, normalizeTier, tierRank } from '../../lib/difficulty';
 import { LectureJourney, maxLectureXp } from './LectureJourney';
@@ -55,6 +56,26 @@ export function AuthoredLectures() {
     saveString(lastKey, id);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  // Quizzes that opened because the student just finished a lecture (shown on the completion screen).
+  const [unlocked, setUnlocked] = useState<{ id: string; title: string }[]>([]);
+  const finishLecture = (id: string) => {
+    markRead(id);
+    void completeLecture(id)
+      .then((result) => setUnlocked(result.unlocked))
+      .catch(() => undefined);
+  };
+
+  // Lectures read before the server kept track are sent once, so those students aren't asked to repeat them.
+  const synced = useRef(false);
+  useEffect(() => {
+    if (!loaded || synced.current) return;
+    synced.current = true;
+    const known = lectures.filter((lecture) => read.has(lecture.id)).map((lecture) => lecture.id);
+    if (known.length > 0) void syncCompletedLectures(known.slice(0, 200)).catch(() => undefined);
+    // runs once, after the lectures first load
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
 
   const markRead = (id: string) =>
     setRead((current) => {
@@ -131,7 +152,8 @@ export function AuthoredLectures() {
           others={lectures.filter((other) => other.id !== journeyLecture.id)}
           firstTime={firstTime}
           onXp={(amount, reason) => { if (firstTime) void awardXp(`lecture:${journeyLecture.id}:${reason}`, amount); }}
-          onComplete={() => markRead(journeyLecture.id)}
+          unlockedQuizzes={unlocked}
+          onComplete={() => finishLecture(journeyLecture.id)}
           onClose={() => setOpenId(null)}
         />
       </section>

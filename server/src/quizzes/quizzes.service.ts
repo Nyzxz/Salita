@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { announcesNow, isLive, liveFilter, parsePublishing, publishingFlags } from '../publishing.js';
 import { DIFFICULTY_NAMES, isDifficulty, normalizeTier, PASSING_PERCENT, quizVisibleToTier, QUIZ_DIFFICULTIES, toDifficulty } from '../difficulty.js';
 import { LearningContent } from '../models/LearningContent.js';
+import { lockStates, prerequisiteBlock } from './prerequisites.js';
 import type {
   ContentGrade,
   CreateQuizRequest,
@@ -35,7 +36,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function parseCreateQuizRequest(value: unknown): CreateQuizRequest | null {
   if (!isRecord(value)) return null;
-  const { title, description, timeLimitMinutes, questions, dueDate, randomize, difficulty, questionSeconds } = value;
+  const { title, description, timeLimitMinutes, questions, dueDate, randomize, difficulty, questionSeconds, requiredLectureIds, requireTierLectures } = value;
   if (
     typeof title !== 'string' ||
     !title.trim() ||
@@ -51,7 +52,10 @@ export function parseCreateQuizRequest(value: unknown): CreateQuizRequest | null
     (dueDate !== undefined && dueDate !== null && (typeof dueDate !== 'string' || !Number.isFinite(Date.parse(dueDate)))) ||
     (randomize !== undefined && typeof randomize !== 'boolean') ||
     (difficulty !== undefined && !isDifficulty(difficulty)) ||
-    (questionSeconds !== undefined && (typeof questionSeconds !== 'number' || !Number.isInteger(questionSeconds) || questionSeconds < 5 || questionSeconds > 120))
+    (questionSeconds !== undefined && (typeof questionSeconds !== 'number' || !Number.isInteger(questionSeconds) || questionSeconds < 5 || questionSeconds > 120)) ||
+    (requireTierLectures !== undefined && typeof requireTierLectures !== 'boolean') ||
+    (requiredLectureIds !== undefined &&
+      (!Array.isArray(requiredLectureIds) || requiredLectureIds.length > 100 || requiredLectureIds.some((id) => typeof id !== 'string' || !mongoose.isValidObjectId(id))))
   ) {
     return null;
   }
@@ -99,6 +103,8 @@ export function parseCreateQuizRequest(value: unknown): CreateQuizRequest | null
     randomize: randomize === true,
     ...(isDifficulty(difficulty) ? { difficulty } : {}),
     ...(typeof questionSeconds === 'number' ? { questionSeconds } : {}),
+    requiredLectureIds: Array.isArray(requiredLectureIds) ? [...new Set(requiredLectureIds as string[])] : [],
+    requireTierLectures: requireTierLectures === true,
     questions: parsedQuestions as CreateQuizRequest['questions'],
   };
 }
@@ -121,6 +127,8 @@ function toQuizContent(
   randomize?: boolean;
   difficulty?: string;
   questionSeconds?: number | null;
+  requiredLectureIds?: unknown[];
+  requireTierLectures?: boolean;
   gradeLevel?: string;
   questions: Array<{ questionText: string; options: string[]; points: number; correctAnswerIndex?: number; explanation?: string }>;
   createdBy: unknown;
@@ -140,6 +148,8 @@ function toQuizContent(
     randomize: quiz.randomize === true,
     ...(normalizeTier(quiz.difficulty) ? { difficulty: normalizeTier(quiz.difficulty) as (typeof QUIZ_DIFFICULTIES)[number] } : {}),
     ...(quiz.questionSeconds ? { questionSeconds: quiz.questionSeconds } : {}),
+    // Which lectures gate the quiz is the teacher's setting; students only see the lock state.
+    ...(withAnswers ? { requiredLectureIds: (quiz.requiredLectureIds ?? []).map(String), requireTierLectures: quiz.requireTierLectures === true } : {}),
     gradeLevel: (quiz.gradeLevel ?? 'ALL') as ContentGrade,
     // Correct answers are deliberately left out of what students receive.
     questions: quiz.questions.map(({ questionText, options, points, correctAnswerIndex, explanation }) => ({
@@ -247,6 +257,8 @@ function quizFields(request: CreateQuizRequest) {
     randomize: request.randomize === true,
     ...(request.difficulty ? { difficulty: request.difficulty } : { difficulty: undefined }),
     questionSeconds: request.questionSeconds,
+    requiredLectureIds: (request.requiredLectureIds ?? []).map((id) => new mongoose.Types.ObjectId(id)),
+    requireTierLectures: request.requireTierLectures === true,
     isDraft: request.draft === true,
     publishAt: request.publishAt ? new Date(request.publishAt) : null,
     questions: request.questions,
@@ -273,9 +285,15 @@ export async function listQuizzes(viewer?: User): Promise<QuizContent[]> {
   if (!viewer || viewer.role !== 'STUDENT') return all;
 
   const mine = all.filter((quiz) => quizVisibleToTier(quiz.difficulty, viewer.difficulty));
+  // Quizzes whose lectures are not finished yet stay in the list as locked, with no questions sent.
+  const locks = await lockStates(quizzes.filter((quiz) => mine.some((item) => item.id === String(quiz._id))), viewer);
   const grants = await QuizRetake.find({ studentId: viewer.id }).select('quizId').lean();
   const open = new Set(grants.map((grant) => String(grant.quizId)));
-  return mine.map((quiz) => (open.has(quiz.id) ? { ...quiz, retakeOpen: true } : quiz));
+  return mine.map((quiz) => {
+    const lock = locks.get(quiz.id);
+    if (lock) return { ...quiz, questions: [], locked: lock };
+    return open.has(quiz.id) ? { ...quiz, retakeOpen: true } : quiz;
+  });
 }
 
 export type QuizResult<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
@@ -306,7 +324,7 @@ const SUBMIT_GRACE_MS = 30_000;
 
 /** Why a student may not open or submit this quiz right now, or null if they may. */
 async function whyBlocked(
-  quiz: { _id: unknown; dueDate?: Date | null; difficulty?: string; publishAt?: Date | null; isDraft?: boolean },
+  quiz: { _id: unknown; dueDate?: Date | null; difficulty?: string; publishAt?: Date | null; isDraft?: boolean; requiredLectureIds?: unknown[]; requireTierLectures?: boolean },
   user: User,
   options: { checkDue: boolean; dueGraceMs?: number },
 ): Promise<{ status: number; error: string } | null> {
@@ -314,6 +332,9 @@ async function whyBlocked(
     return { status: 403, error: 'This quiz is not assigned to your difficulty level.' };
   }
   if (!isLive(quiz)) return { status: 404, error: 'Quiz not found.' };
+  // The lecture prerequisite is checked here, on the server, so a locked quiz can't be opened or submitted by URL or API.
+  const prerequisite = await prerequisiteBlock(quiz, user);
+  if (prerequisite) return prerequisite;
   if (options.checkDue && quiz.dueDate && Date.now() > quiz.dueDate.getTime() + (options.dueGraceMs ?? 0)) {
     return { status: 400, error: 'This quiz is closed — its due date has passed.' };
   }

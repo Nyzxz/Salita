@@ -343,6 +343,10 @@ function QuizBuilder() {
   const [randomize, setRandomize] = useState(true);
   const [difficulty, setDifficulty] = useState<QuizDifficulty | ''>('');
   const [questionSeconds, setQuestionSeconds] = useState('');
+  // Lectures a student must finish before the quiz opens.
+  const [requiredLectureIds, setRequiredLectureIds] = useState<string[]>([]);
+  const [requireTierLectures, setRequireTierLectures] = useState(false);
+  const [allLectures, setAllLectures] = useState<LectureRecord[]>([]);
   const [questions, setQuestions] = useState<DraftQuestion[]>([emptyQuestion()]);
   const [isSaving, setIsSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -360,8 +364,13 @@ function QuizBuilder() {
 
   useEffect(reload, [reload]);
   useLiveRefresh(reload);
+  useEffect(() => {
+    fetchLectures().then(setAllLectures).catch(() => undefined);
+  }, []);
 
   const reset = () => {
+    setRequiredLectureIds([]);
+    setRequireTierLectures(false);
     setEditingId(null);
     setTitle('');
     setDescription('');
@@ -388,6 +397,8 @@ function QuizBuilder() {
     setRandomize(quiz.randomize);
     setDifficulty(quiz.difficulty ?? '');
     setQuestionSeconds(quiz.questionSeconds ? String(quiz.questionSeconds) : '');
+    setRequiredLectureIds(quiz.requiredLectureIds ?? []);
+    setRequireTierLectures(quiz.requireTierLectures === true);
     publishing.load(quiz);
     setQuestions(
       quiz.questions.map((question) => ({
@@ -474,6 +485,8 @@ function QuizBuilder() {
         randomize,
         difficulty,
         ...(questionSeconds ? { questionSeconds: Number(questionSeconds) } : {}),
+        requiredLectureIds,
+        requireTierLectures,
         questions,
       };
       const saved = editingId ? await updateQuiz(editingId, payload) : await createQuiz(payload);
@@ -527,6 +540,43 @@ function QuizBuilder() {
                 <span className="block text-xs text-muted">Each student sees a different order, which makes copying harder.</span>
               </span>
             </label>
+            <fieldset className="rounded-xl border border-white/10 p-4">
+              <legend className="px-1 text-sm font-medium text-parchment">Required lectures (optional)</legend>
+              <p className="text-xs text-muted">Students must finish these lectures before the quiz opens. Until then they see it locked, with what is left to do.</p>
+              <label className="mt-3 flex items-start gap-3 text-sm text-parchment">
+                <input type="checkbox" checked={requireTierLectures} onChange={(event) => setRequireTierLectures(event.target.checked)} className="mt-0.5 accent-gold" />
+                <span>
+                  Require every {difficulty ? DIFFICULTY_LABELS[difficulty] : 'same-difficulty'} lecture
+                  <span className="block text-xs text-muted">Includes lectures you publish later at this difficulty.</span>
+                </span>
+              </label>
+              {(() => {
+                // Only lectures a student on this quiz's tier can see make sense as prerequisites.
+                const rank = (value?: string) => ['EASY', 'MEDIUM', 'HARD'].indexOf(normalizeTier(value));
+                const options = allLectures.filter((lecture) => !difficulty || rank(lecture.difficulty) <= rank(difficulty));
+                return options.length === 0 ? (
+                  <p className="mt-3 text-xs text-muted">No lectures to choose from yet. Write lectures first.</p>
+                ) : (
+                  <ul className="mt-3 grid max-h-48 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                    {options.map((lecture) => (
+                      <li key={lecture.id}>
+                        <label className="flex items-center gap-2 text-sm text-parchment">
+                          <input
+                            type="checkbox"
+                            className="accent-gold"
+                            checked={requiredLectureIds.includes(lecture.id) || requireTierLectures && normalizeTier(lecture.difficulty) === difficulty}
+                            disabled={requireTierLectures && normalizeTier(lecture.difficulty) === difficulty}
+                            onChange={(event) => setRequiredLectureIds((current) => (event.target.checked ? [...current, lecture.id] : current.filter((id) => id !== lecture.id)))}
+                          />
+                          <span className="truncate">{lecture.word}</span>
+                          <span className="text-xs text-muted">{DIFFICULTY_LABELS[normalizeTier(lecture.difficulty)]}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                );
+              })()}
+            </fieldset>
             <PublishControls state={publishing} />
             <p className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs leading-relaxed text-muted">
               Each student gets one attempt and sees their results with the correct answers right after submitting. To let a student retake it, open the Grading Center, choose the student(s) and press “Allow retake” — the retake score is reduced by a random 1–5 percentage points (for example, 80% becomes 75–79%).
@@ -629,7 +679,7 @@ function QuizBuilder() {
           publishAt: quiz.publishAt,
           id: quiz.id,
           title: quiz.title,
-          detail: `${quiz.difficulty ? DIFFICULTY_LABELS[quiz.difficulty] + ' · ' : ''}${quiz.questions.length} questions${quiz.randomize ? ' · shuffled' : ''}${quiz.timeLimitMinutes ? ` · ${quiz.timeLimitMinutes} min` : ' · no time limit'} · ${quiz.dueDate ? `closes ${formatDateTime(quiz.dueDate)}` : 'never closes'}`,
+          detail: `${quiz.difficulty ? DIFFICULTY_LABELS[quiz.difficulty] + ' · ' : ''}${quiz.questions.length} questions${quiz.randomize ? ' · shuffled' : ''}${(quiz.requiredLectureIds?.length ?? 0) > 0 || quiz.requireTierLectures ? ' · 🔒 needs lectures' : ''}${quiz.timeLimitMinutes ? ` · ${quiz.timeLimitMinutes} min` : ' · no time limit'} · ${quiz.dueDate ? `closes ${formatDateTime(quiz.dueDate)}` : 'never closes'}`,
           difficulty: quiz.difficulty,
         }))}
         isLoading={isLoading}

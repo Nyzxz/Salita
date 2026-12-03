@@ -133,10 +133,30 @@ export interface QuizContent extends PublishingFields {
   questionSeconds?: number;
   /** Set for a student when their teacher has unlocked a retake for them. */
   retakeOpen?: boolean;
+  /** Lectures a student must finish before this quiz opens (teachers set these). */
+  requiredLectureIds?: string[];
+  /** Also require every lecture published at this quiz's difficulty (teachers set this). */
+  requireTierLectures?: boolean;
+  /** Students only: present while the quiz is locked. A locked quiz arrives with no questions. */
+  locked?: QuizLock;
   gradeLevel: ContentGrade;
   questions: QuizContentQuestion[];
   createdBy: string;
   createdAt: string;
+}
+
+/** What a student still has to do before a quiz opens. */
+export interface QuizLock {
+  /** Lectures not finished yet. */
+  remaining: { id: string; title: string }[];
+  /** How many lectures the quiz requires in all. */
+  total: number;
+}
+
+/** Result of marking lectures complete: quizzes that just opened because of it. */
+export interface LectureCompleteResult {
+  completed: string[];
+  unlocked: { id: string; title: string }[];
 }
 
 export interface CreateQuizRequest extends PublishingFields {
@@ -147,6 +167,8 @@ export interface CreateQuizRequest extends PublishingFields {
   randomize?: boolean;
   difficulty?: QuizDifficulty;
   questionSeconds?: number;
+  requiredLectureIds?: string[];
+  requireTierLectures?: boolean;
   questions: Array<QuizContentQuestion & { correctAnswerIndex: number }>;
 }
 
