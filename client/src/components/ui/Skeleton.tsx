@@ -17,3 +17,21 @@ export function CardGridSkeleton({ count = 6 }: { count?: number }) {
     </div>
   );
 }
+
+/** Table-shaped placeholder rows shown while a list of records loads. */
+export function TableSkeleton({ rows = 6, columns = 5, label = 'Loading' }: { rows?: number; columns?: number; label?: string }) {
+  return (
+    <div role="status" aria-busy="true" aria-label={label} className="table-wrap">
+      <div className="flex gap-4 border-b border-night-border px-4 py-3">
+        {Array.from({ length: columns }, (_, i) => <Skeleton key={i} className="h-3 flex-1" />)}
+      </div>
+      {Array.from({ length: rows }, (_, row) => (
+        <div key={row} className="flex items-center gap-4 border-b border-night-border/60 px-4 py-4 last:border-0">
+          <Skeleton className="h-8 w-8 flex-none rounded-full" />
+          {Array.from({ length: columns - 1 }, (_, i) => <Skeleton key={i} className="h-4 flex-1" />)}
+        </div>
+      ))}
+      <span className="sr-only">{label}…</span>
+    </div>
+  );
+}

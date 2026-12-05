@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import type { StudentProgressItem, TeacherAnalytics, TierStatus } from '@shared/types';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { AnalyticsGranularity, StudentProgressItem, TeacherAnalytics, TierStatus } from '@shared/types';
 import { DIFFICULTY_LABELS } from '@shared/types';
 import { fetchTeacherAnalytics } from '../../api/quizzes';
 import { useLiveRefresh } from '../../lib/live';
@@ -11,7 +11,7 @@ import { ErrorState } from '../../components/common/ErrorState';
 import { ChartIcon } from '../../components/common/icons';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { StudentDetail } from '../../components/analytics/StudentDetail';
-import { TrendChart, colorFor, type TrendMetric } from '../../components/analytics/TrendChart';
+import { BUCKET_NAME, TrendChart, colorFor, type TrendMetric } from '../../components/analytics/TrendChart';
 
 const badge = (percent: number): string => (percent >= 75 ? 'badge-leaf' : percent >= 50 ? 'badge-gold' : 'badge-clay');
 
@@ -100,9 +100,12 @@ export function AnalyticsPage() {
   const [data, setData] = useState<TeacherAnalytics | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [granularity, setGranularity] = useState<AnalyticsGranularity>('week');
+  const [isSwitching, setIsSwitching] = useState(false);
+  const granularityRef = useRef<AnalyticsGranularity>('week');
   const load = () => {
     setError(null);
-    fetchTeacherAnalytics()
+    fetchTeacherAnalytics(granularityRef.current)
       .then(setData)
       .catch((cause: unknown) => setError(cause instanceof ApiRequestError ? cause.message : 'Could not load analytics.'));
   };
@@ -123,9 +126,19 @@ export function AnalyticsPage() {
   const charted = selected ? [selected] : effectiveScope === 'attention' ? flagged : sorted;
   const select = (studentId: string) => setSelectedId((current) => (current === studentId ? null : studentId));
   useEffect(load, []);
+  const changeGranularity = (next: AnalyticsGranularity) => {
+    if (next === granularityRef.current) return;
+    granularityRef.current = next;
+    setGranularity(next);
+    setIsSwitching(true);
+    fetchTeacherAnalytics(next)
+      .then((fresh) => { if (granularityRef.current === next) setData(fresh); })
+      .catch((cause: unknown) => setError(cause instanceof ApiRequestError ? cause.message : 'Could not load analytics.'))
+      .finally(() => { if (granularityRef.current === next) setIsSwitching(false); });
+  };
   // Quiz results and grades come in live.
   useLiveRefresh(() => {
-    fetchTeacherAnalytics().then(setData).catch(() => undefined);
+    fetchTeacherAnalytics(granularityRef.current).then(setData).catch(() => undefined);
   });
 
   return (
@@ -144,10 +157,15 @@ export function AnalyticsPage() {
               <div>
                 <h2 id="progress-graph-heading" className="text-xl font-semibold text-parchment">Learning trajectory</h2>
                 <p className="mt-1 max-w-prose text-sm text-muted">
-                  Each line is one student’s week-by-week results (quizzes and graded tasks) over the last {data.weeks.length} weeks. A line sloping down is an early warning; after an intervention, watch for it to turn up. The dashed line is the class average.
+                  Each line is one student’s results (quizzes and graded tasks), grouped by {BUCKET_NAME[data.granularity ?? 'week'].unit} over the last {data.weeks.length} {BUCKET_NAME[data.granularity ?? 'week'].plural}. A line sloping down is an early warning; after an intervention, watch for it to turn up. The dashed line is the class average.
                 </p>
               </div>
               <div className="flex flex-wrap gap-3">
+                <div className="flex gap-1" role="group" aria-label="Timeframe">
+                  {([['day', 'Day'], ['week', 'Week'], ['month', 'Monthly']] as [AnalyticsGranularity, string][]).map(([value, label]) => (
+                    <button key={value} type="button" aria-pressed={granularity === value} onClick={() => changeGranularity(value)} className={`rounded-full border px-3 py-1 text-xs transition ${granularity === value ? 'border-gold bg-gold/15 text-gold' : 'border-night-border text-muted hover:text-parchment'}`}>{label}</button>
+                  ))}
+                </div>
                 <div className="flex gap-1" role="group" aria-label="Measure">
                   {([['avg', 'Average score'], ['pass', 'Pass rate']] as [TrendMetric, string][]).map(([value, label]) => (
                     <button key={value} type="button" aria-pressed={metric === value} onClick={() => setMetric(value)} className={`rounded-full border px-3 py-1 text-xs transition ${metric === value ? 'border-gold bg-gold/15 text-gold' : 'border-night-border text-muted hover:text-parchment'}`}>{label}</button>
@@ -169,7 +187,9 @@ export function AnalyticsPage() {
                 <EmptyState icon={<ChartIcon />} title="Nobody needs attention right now" description="Switch to Everyone to see every student’s line." />
               ) : (
                 <>
-                  <TrendChart weeks={data.weeks} students={charted} metric={metric} colorIndex={colorIndex} selectedId={selectedId} onSelect={select} />
+                  <div className={`transition-opacity ${isSwitching ? 'opacity-50' : ''}`} aria-busy={isSwitching}>
+                  <TrendChart weeks={data.weeks} granularity={data.granularity} students={charted} metric={metric} colorIndex={colorIndex} selectedId={selectedId} onSelect={select} />
+                  </div>
                   <ul className="flex flex-wrap gap-2" aria-label="Chart legend">
                     {charted.map((student) => (
                       <li key={student.studentId}>
@@ -190,7 +210,7 @@ export function AnalyticsPage() {
             <p className="mt-1 text-sm text-muted">Select a student to see their detail and highlight their line above. “Needs attention” flags 14+ days without activity, falling scores, repeated fails or missed deadlines.</p>
             <div className="mt-5 flex flex-col gap-5">
               {selected && (
-                <StudentDetail student={selected} weeks={data.weeks} color={colorFor(colorIndex.get(selected.studentId) ?? 0)} onClose={() => setSelectedId(null)} />
+                <StudentDetail student={selected} weeks={data.weeks} granularity={data.granularity} color={colorFor(colorIndex.get(selected.studentId) ?? 0)} onClose={() => setSelectedId(null)} />
               )}
               {sorted.length === 0 ? (
                 <EmptyState icon={<ChartIcon />} title="No students yet" description="Add students in User management." />

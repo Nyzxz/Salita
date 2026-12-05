@@ -46,7 +46,7 @@ function Badge({ count }: { count: number }) {
 export function ChatWidget() {
   const { session } = useAuth();
   const { pathname } = useLocation();
-  if (!session || pathname === '/login' || pathname === '/change-password') return null;
+  if (!session || pathname === '/login' || pathname === '/teacher/login' || pathname === '/change-password') return null;
   return <ChatPanel key={session.user.id} />;
 }
 

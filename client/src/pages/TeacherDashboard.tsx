@@ -4,7 +4,7 @@ import { fetchSubmissionPage } from '../api/tasks';
 import { onLive } from '../lib/live';
 import { DashboardShell } from '../components/layout/DashboardShell';
 import { ModuleGrid } from '../components/layout/ModuleGrid';
-import { BookIcon, ChartIcon, ClipboardCheckIcon, UsersIcon } from '../components/common/icons';
+import { BookIcon, ChartIcon, ClipboardCheckIcon, UserIcon, UsersIcon } from '../components/common/icons';
 
 function greetingFor(hour: number): string {
   if (hour < 12) return 'Good morning';
@@ -74,6 +74,12 @@ export function TeacherDashboard() {
             description: 'Quiz averages, the questions students miss most, student progress, and a gradebook export.',
             href: '/dashboard/admin/analytics',
             icon: ChartIcon,
+          },
+          {
+            title: 'My profile',
+            description: 'Update your name, email, profile picture and password.',
+            href: '/dashboard/admin/profile',
+            icon: UserIcon,
           },
         ]}
       />

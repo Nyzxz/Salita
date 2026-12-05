@@ -4,7 +4,7 @@ import { formatDateTime } from '../lib/dates';
 import type { ActivityTask, QuizAttemptRecord, SubmissionRecord, TaskType } from '@shared/types';
 import { AttachmentAudio } from '../components/common/AttachmentAudio';
 import { ErrorState } from '../components/common/ErrorState';
-import { LoadingState } from '../components/common/LoadingState';
+import { TableSkeleton } from '../components/ui/Skeleton';
 import { DashboardShell } from '../components/layout/DashboardShell';
 import { BackLink } from '../components/layout/BackLink';
 import { Avatar } from '../components/common/Avatar';
@@ -62,6 +62,9 @@ export function TeacherGradingPage() {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  // Which tabs have received their first answer, and whether the "to grade" counts have.
+  const [loadedTabs, setLoadedTabs] = useState<Set<GradingTab>>(new Set());
+  const [countsReady, setCountsReady] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [expandedSubmissionId, setExpandedSubmissionId] = useState<string | null>(null);
@@ -102,8 +105,8 @@ export function TeacherGradingPage() {
 
     // Loads page 1 of whatever tab is open, plus the "to grade" counts for the tab badges.
     async function load(isRefresh: boolean) {
+      const tab = activeTabRef.current;
       try {
-        const tab = activeTabRef.current;
         const [taskList, activityPending, performancePending] = await Promise.all([
           fetchTasks(),
           fetchSubmissionPage({ taskType: 'ACTIVITY', status: 'PENDING', limit: 1 }),
@@ -112,6 +115,7 @@ export function TeacherGradingPage() {
         if (!active) return;
         setTasks(taskList);
         setPending({ activities: activityPending.meta.total, performance: performancePending.meta.total });
+        setCountsReady(true);
 
         if (tab === 'quizzes') {
           const page = await fetchQuizResults(1, 50);
@@ -130,7 +134,10 @@ export function TeacherGradingPage() {
         // A failed background refresh keeps showing what we have; only the first load reports an error.
         if (!isRefresh) setError(err instanceof Error ? err.message : 'Could not load submissions.');
       } finally {
-        if (active) setIsLoading(false);
+        if (active) {
+          setIsLoading(false);
+          setLoadedTabs((current) => (current.has(tab) ? current : new Set(current).add(tab)));
+        }
       }
     }
     refreshRef.current = load;
@@ -381,7 +388,7 @@ export function TeacherGradingPage() {
             >
               <Icon className={`h-4 w-4 ${isActive ? 'text-gold' : ''}`} />
               {label}
-              <span className={pending > 0 ? 'badge-gold' : 'badge-neutral'}>{pending > 0 ? `${pending} to grade` : count}</span>
+              <span className={countsReady && pending > 0 ? 'badge-gold' : 'badge-neutral'}>{!countsReady ? '…' : pending > 0 ? `${pending} to grade` : count}</span>
             </button>
           );
         })}
@@ -400,8 +407,8 @@ export function TeacherGradingPage() {
           Submitted, awaiting grade <span className="text-xs opacity-70">{activeTab === 'activities' ? pending.activities : pending.performance}</span>
         </button>
       </div>
-      {isLoading ? (
-        <LoadingState label="Loading submissions…" />
+      {isLoading || !loadedTabs.has(activeTab) ? (
+        <TableSkeleton label="Loading submissions" columns={5} />
       ) : error ? (
         <ErrorState message={error} onRetry={() => window.location.reload()} />
       ) : visibleSubmissions.length === 0 ? (
@@ -618,7 +625,9 @@ export function TeacherGradingPage() {
           {retakeNotice && <span role="status" className="text-sm text-leaf">{retakeNotice}</span>}
         </div>
         <div className="mt-5">
-          {quizAttempts.items.length === 0 ? (
+          {!loadedTabs.has('quizzes') ? (
+            <TableSkeleton label="Loading quiz results" columns={5} />
+          ) : quizAttempts.items.length === 0 ? (
             <EmptyState icon={<ChartIcon />} title="No quiz attempts yet" description="Results appear here as students complete quizzes." />
           ) : (
             <div className="table-wrap overflow-x-auto">

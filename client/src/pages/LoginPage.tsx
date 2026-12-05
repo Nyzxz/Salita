@@ -1,41 +1,48 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import type { UserRole } from '@shared/types';
 import { ApiRequestError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { dashboardPathFor, homePathFor } from '../auth/routes';
+import { dashboardPathFor, homePathFor, STUDENT_LOGIN_PATH } from '../auth/routes';
 import { Brand } from '../components/common/Brand';
 import { BookIcon, ChartIcon, EyeIcon, EyeOffIcon, LockIcon, QuizIcon, UserIcon } from '../components/common/icons';
 import { Notice } from '../components/ui/Notice';
 import { LockedDialog } from '../components/auth/LockedDialog';
 
-const ROLES: { id: UserRole; label: string; hint: string }[] = [
-  { id: 'STUDENT', label: 'Student', hint: 'Learn words, take quizzes, submit work.' },
-  { id: 'TEACHER', label: 'Teacher', hint: 'Manage students, content, and grades.' },
-];
+const COPY: Record<UserRole, { heading: string; sub: string; hint: string; button: string; label: string }> = {
+  STUDENT: {
+    heading: 'Welcome back',
+    sub: 'Sign in to continue to your Salita workspace.',
+    hint: 'Learn words, take quizzes, submit work.',
+    button: 'Sign in',
+    label: 'Student',
+  },
+  TEACHER: {
+    heading: 'Teacher sign in',
+    sub: 'Manage students, content and grades.',
+    hint: 'This page is for teachers only.',
+    button: 'Sign in as teacher',
+    label: 'Teacher',
+  },
+};
 
-export function LoginPage() {
+/** The public page signs students in; /teacher/login renders the same form for teachers. */
+export function LoginPage({ role = 'STUDENT' }: { role?: UserRole }) {
   const { session, isRestoring, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [role, setRole] = useState<UserRole>('STUDENT');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [locked, setLocked] = useState(false);
-  const roleIndex = ROLES.findIndex((item) => item.id === role);
+  const copy = COPY[role];
 
   if (!isRestoring && session) {
     return <Navigate to={homePathFor(session.user)} replace />;
   }
-
-  const chooseRole = (next: UserRole) => {
-    setRole(next);
-    setError(null);
-  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -62,7 +69,6 @@ export function LoginPage() {
     }
   };
 
-  const activeRole = ROLES[roleIndex] ?? ROLES[0];
   const inputClasses = 'field pl-10';
 
   return (
@@ -111,41 +117,15 @@ export function LoginPage() {
 
         <div className="w-full max-w-[26rem] animate-scale-in 2xl:max-w-[28rem]">
           <div className="mb-5 sm:mb-7">
-            <h1 className="text-2xl sm:text-3xl font-semibold text-parchment">Welcome back</h1>
-            <p className="mt-2 text-sm text-muted">Sign in to continue to your Salita workspace.</p>
+            <h1 className="text-2xl sm:text-3xl font-semibold text-parchment">{copy.heading}</h1>
+            <p className="mt-2 text-sm text-muted">{copy.sub}</p>
           </div>
 
           <div className="surface p-6 sm:p-7">
-            <div
-              role="group"
-              aria-label="Account type"
-              className="relative grid grid-cols-2 rounded-xl border border-night-border bg-night-deep p-1"
-            >
-              <span
-                aria-hidden="true"
-                className="absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-lg bg-night-raised shadow-sm ring-1 ring-gold/40 transition-transform duration-300 ease-out"
-                style={{ transform: `translateX(${roleIndex * 100}%)` }}
-              />
-              {ROLES.map((item) => {
-                const isActive = item.id === role;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-pressed={isActive}
-                    onClick={() => chooseRole(item.id)}
-                    className={`relative z-10 rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
-                      isActive ? 'text-gold-soft' : 'text-muted hover:text-parchment'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="mt-2.5 text-xs text-muted">{activeRole.hint}</p>
-
-            <form onSubmit={handleSubmit} className="mt-6 flex flex-col gap-5">
+            {role === 'TEACHER' && (
+              <p className="rounded-xl border border-gold/30 bg-gold/10 px-3 py-2 text-xs font-semibold text-gold-soft">Teacher access</p>
+            )}
+            <form onSubmit={handleSubmit} className={`${role === 'TEACHER' ? 'mt-5' : ''} flex flex-col gap-5`}>
               <div>
                 <label htmlFor="username" className="field-label">
                   Username
@@ -205,7 +185,7 @@ export function LoginPage() {
                     className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-night/30 border-t-night"
                   />
                 )}
-                {isSubmitting ? 'Signing in…' : `Sign in as ${activeRole.label.toLowerCase()}`}
+                {isSubmitting ? 'Signing in…' : copy.button}
               </button>
             </form>
           </div>
@@ -216,9 +196,15 @@ export function LoginPage() {
             ))}
           </ul>
 
-          <p className="mt-6 text-center text-xs leading-relaxed text-muted">
-            Accounts are created by your teacher. Trouble signing in? Ask your teacher to reset your password.
-          </p>
+          {role === 'STUDENT' ? (
+            <p className="mt-6 text-center text-xs leading-relaxed text-muted">
+              Accounts are created by your teacher. Trouble signing in? Ask your teacher to reset your password.
+            </p>
+          ) : (
+            <p className="mt-6 text-center text-xs leading-relaxed text-muted">
+              Not a teacher? <Link to={STUDENT_LOGIN_PATH} className="font-semibold text-gold-soft hover:underline">Student sign in</Link>
+            </p>
+          )}
         </div>
       </main>
     {locked && <LockedDialog onClose={() => setLocked(false)} />}

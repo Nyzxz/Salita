@@ -5,6 +5,7 @@ import {
   deleteQuiz,
   getAllQuizAttempts,
   getTeacherAnalytics,
+  parseGranularity,
   grantRetakes,
   parseGrantRetakesRequest,
   updateQuiz,
@@ -108,9 +109,9 @@ quizzesRouter.get('/results', requireAuth('TEACHER'), async (req, res, next) => 
   }
 });
 
-quizzesRouter.get('/analytics', requireAuth('TEACHER'), async (_req, res, next) => {
+quizzesRouter.get('/analytics', requireAuth('TEACHER'), async (req, res, next) => {
   try {
-    const body: ApiResponse<TeacherAnalytics> = { success: true, data: await getTeacherAnalytics() };
+    const body: ApiResponse<TeacherAnalytics> = { success: true, data: await getTeacherAnalytics(parseGranularity(req.query.granularity)) };
     res.json(body);
   } catch (error) {
     next(error);

@@ -2,7 +2,8 @@ import type { StudentProgressItem } from '@shared/types';
 import { DIFFICULTY_LABELS } from '@shared/types';
 import { difficultyLabel } from '../../lib/difficulty';
 import { formatDateTime } from '../../lib/dates';
-import { weekLabel } from './TrendChart';
+import type { AnalyticsGranularity } from '@shared/types';
+import { BUCKET_NAME, weekLabel } from './TrendChart';
 
 const badge = (percent: number): string => (percent >= 75 ? 'badge-leaf' : percent >= 50 ? 'badge-gold' : 'badge-clay');
 
@@ -14,7 +15,7 @@ const DIRECTION: Record<StudentProgressItem['trendDirection'], { text: string; t
 };
 
 /** One student's progress in detail, shown when their row (or line) is selected. */
-export function StudentDetail({ student, weeks, color, onClose }: { student: StudentProgressItem; weeks: string[]; color: string; onClose: () => void }) {
+export function StudentDetail({ student, weeks, granularity = 'week', color, onClose }: { student: StudentProgressItem; weeks: string[]; granularity?: AnalyticsGranularity; color: string; onClose: () => void }) {
   const direction = DIRECTION[student.trendDirection];
   const rows = weeks.map((week, index) => ({ week, point: student.trend[index] })).filter((row) => row.point !== null).reverse();
   return (
@@ -56,17 +57,17 @@ export function StudentDetail({ student, weeks, color, onClose }: { student: Stu
       )}
 
       <div>
-        <p className="text-xs font-medium text-parchment">Week by week (newest first)</p>
+        <p className="text-xs font-medium text-parchment">{{ day: 'Day by day', week: 'Week by week', month: 'Month by month' }[granularity]} (newest first)</p>
         {rows.length === 0 ? (
-          <p className="mt-2 text-sm text-muted">No scored quizzes or tasks in the last {weeks.length} weeks.</p>
+          <p className="mt-2 text-sm text-muted">No scored quizzes or tasks in the last {weeks.length} {BUCKET_NAME[granularity].plural}.</p>
         ) : (
           <div className="table-wrap mt-2 overflow-x-auto">
             <table className="data-table">
-              <thead><tr><th>Week of</th><th>Average score</th><th>Pass rate (70%+)</th><th>Items</th></tr></thead>
+              <thead><tr><th>{BUCKET_NAME[granularity].starting}</th><th>Average score</th><th>Pass rate (70%+)</th><th>Items</th></tr></thead>
               <tbody>
                 {rows.map(({ week, point }) => (
                   <tr key={week}>
-                    <td className="text-muted">{weekLabel(week)}</td>
+                    <td className="text-muted">{weekLabel(week, granularity)}</td>
                     <td><span className={badge(point?.avgPercent ?? 0)}>{point?.avgPercent}%</span></td>
                     <td className="tabular-nums">{point?.passRatePercent}%</td>
                     <td className="text-muted">{point?.items}</td>

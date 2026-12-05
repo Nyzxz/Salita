@@ -17,7 +17,7 @@ import { CreateStudentForm } from '../../components/admin/CreateStudentForm';
 import { StudentDirectoryTable } from '../../components/admin/StudentDirectoryTable';
 
 /** Students per page; the page numbers appear once there are more than this many. */
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 6;
 
 export function UserManagementPage() {
   const { session } = useAuth();

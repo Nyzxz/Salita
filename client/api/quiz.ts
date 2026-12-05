@@ -9,6 +9,7 @@ import {
   deleteQuiz,
   getAllQuizAttempts,
   getTeacherAnalytics,
+  parseGranularity,
   grantRetakes,
   parseGrantRetakesRequest,
   updateQuiz,
@@ -121,7 +122,7 @@ async function handleSavedQuizApi(req: VercelRequest, res: VercelResponse): Prom
       sendError(res, 403, 'Your account is not allowed to do that.');
       return;
     }
-    const body: ApiResponse<TeacherAnalytics> = { success: true, data: await getTeacherAnalytics() };
+    const body: ApiResponse<TeacherAnalytics> = { success: true, data: await getTeacherAnalytics(parseGranularity(queryString(req.query, 'granularity'))) };
     res.status(200).json(body);
     return;
   }

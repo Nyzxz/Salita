@@ -13,6 +13,7 @@ import type {
   TrendPoint,
   TierProgress,
   TeacherAnalytics,
+  AnalyticsGranularity,
   UpdateQuizRequest,
   QuizAttemptRecord,
   QuizContent,
@@ -533,6 +534,13 @@ export async function getAllQuizAttempts(options: { skip?: number; limit?: numbe
 const round1 = (value: number): number => Math.round(value * 10) / 10;
 
 const TREND_WEEKS = 12;
+const TREND_DAYS = 14;
+const TREND_MONTHS = 6;
+
+/** Reads the ?granularity= query value; anything unknown means weekly. */
+export function parseGranularity(value: unknown): AnalyticsGranularity {
+  return value === 'day' || value === 'month' ? value : 'week';
+}
 /** A student with no quiz or task for this many days is flagged. */
 const INACTIVE_DAYS = 14;
 /** A drop of this many points between recent and earlier weeks counts as declining. */
@@ -550,7 +558,7 @@ function directionOf(trend: ({ avgPercent: number } | null)[]): 'UP' | 'DOWN' | 
 }
 
 /** Class-level results: per-quiz averages with question-by-question item analysis, and per-student progress. */
-export async function getTeacherAnalytics(): Promise<TeacherAnalytics> {
+export async function getTeacherAnalytics(granularity: AnalyticsGranularity = 'week'): Promise<TeacherAnalytics> {
   await connectDB();
   const [attempts, students, graded, allQuizzes, allSubmissions, dueTasks] = await Promise.all([
     QuizAttempt.find().sort({ completedAt: -1 }).limit(5000).lean(),
@@ -622,16 +630,41 @@ export async function getTeacherAnalytics(): Promise<TeacherAnalytics> {
     const task = await findActivityTask(taskId);
     if (task) totals.set(taskId, task.totalPoints);
   }
-  // The trend covers the last TREND_WEEKS weeks, Monday to Sunday, oldest first.
+  // The chart buckets results by day, week (Monday to Sunday) or calendar month, oldest first.
+  // "Scores are dropping" always looks at weekly results, whichever view the teacher picked.
   const DAY = 86_400_000;
-  const today = new Date(nowMs);
-  const thisMonday = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()) - ((today.getUTCDay() + 6) % 7) * DAY;
-  const firstMonday = thisMonday - (TREND_WEEKS - 1) * 7 * DAY;
-  const weeks = Array.from({ length: TREND_WEEKS }, (_, index) => new Date(firstMonday + index * 7 * DAY).toISOString().slice(0, 10));
-  const weekOf = (at: Date | undefined): number => {
-    if (!at) return -1;
-    const index = Math.floor((at.getTime() - firstMonday) / (7 * DAY));
-    return index >= 0 && index < TREND_WEEKS ? index : -1;
+  const startsFor = (kind: AnalyticsGranularity): number[] => {
+    const today = new Date(nowMs);
+    const midnight = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+    if (kind === 'day') return Array.from({ length: TREND_DAYS }, (_, index) => midnight - (TREND_DAYS - 1 - index) * DAY);
+    if (kind === 'month') return Array.from({ length: TREND_MONTHS }, (_, index) => Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - (TREND_MONTHS - 1 - index), 1));
+    const thisMonday = midnight - ((today.getUTCDay() + 6) % 7) * DAY;
+    return Array.from({ length: TREND_WEEKS }, (_, index) => thisMonday - (TREND_WEEKS - 1 - index) * 7 * DAY);
+  };
+  const bucketIndex = (starts: number[], at: Date | undefined): number => {
+    if (!at || at.getTime() < starts[0]) return -1;
+    let found = 0;
+    for (let i = 0; i < starts.length; i += 1) if (starts[i] <= at.getTime()) found = i;
+    return found;
+  };
+  const chartStarts = startsFor(granularity);
+  const weekStarts = startsFor('week');
+  const weeks = chartStarts.map((start) => new Date(start).toISOString().slice(0, 10));
+  const trendOver = (starts: number[], results: { at: Date | undefined; percent: number }[]): (TrendPoint | null)[] => {
+    const buckets: number[][] = starts.map(() => []);
+    for (const result of results) {
+      const index = bucketIndex(starts, result.at);
+      if (index >= 0) buckets[index].push(result.percent);
+    }
+    return buckets.map((scores) =>
+      scores.length === 0
+        ? null
+        : {
+            avgPercent: round1(scores.reduce((sum, value) => sum + value, 0) / scores.length),
+            passRatePercent: Math.round((scores.filter((value) => value >= PASSING_PERCENT).length / scores.length) * 100),
+            items: scores.length,
+          },
+    );
   };
   const lastActive = new Map<string, number>();
   const touch = (studentId: string, at: Date | undefined) => {
@@ -678,26 +711,13 @@ export async function getTeacherAnalytics(): Promise<TeacherAnalytics> {
     const missedTasks = dueTasks.filter((task) => !submittedKeys.has(`${String(task._id)}:${id}`)).length;
     if (missedQuizzes + missedTasks >= 2) atRisk.push(`Missed ${missedQuizzes + missedTasks} deadlines`);
 
-    // Weekly results: quiz attempts and graded tasks, each as a percentage.
-    const buckets: number[][] = Array.from({ length: TREND_WEEKS }, () => []);
-    for (const attempt of mine) {
-      const week = weekOf(attempt.completedAt);
-      if (week >= 0) buckets[week].push(attempt.percentageScore);
-    }
-    for (const submission of work) {
-      const week = weekOf(submission.submittedAt);
-      if (week >= 0) buckets[week].push(((submission.grade ?? 0) / (totals.get(submission.taskId) ?? 1)) * 100);
-    }
-    const trend: (TrendPoint | null)[] = buckets.map((scores) =>
-      scores.length === 0
-        ? null
-        : {
-            avgPercent: round1(scores.reduce((sum, value) => sum + value, 0) / scores.length),
-            passRatePercent: Math.round((scores.filter((value) => value >= PASSING_PERCENT).length / scores.length) * 100),
-            items: scores.length,
-          },
-    );
-    const trendDirection = directionOf(trend);
+    // Quiz attempts and graded tasks, each as a percentage.
+    const results = [
+      ...mine.map((attempt) => ({ at: attempt.completedAt, percent: attempt.percentageScore })),
+      ...work.map((submission) => ({ at: submission.submittedAt, percent: ((submission.grade ?? 0) / (totals.get(submission.taskId) ?? 1)) * 100 })),
+    ];
+    const trend = trendOver(chartStarts, results);
+    const trendDirection = directionOf(granularity === 'week' ? trend : trendOver(weekStarts, results));
     if (trendDirection === 'DOWN') atRisk.push('Scores are dropping week over week');
 
     // Nothing taken or turned in for two weeks (a brand-new account gets the same grace period).
@@ -729,5 +749,5 @@ export async function getTeacherAnalytics(): Promise<TeacherAnalytics> {
   // Lowest progress first, so the students who need help are at the top.
   progress.sort((a, b) => a.progressPercent - b.progressPercent || a.studentName.localeCompare(b.studentName));
 
-  return { weeks, quizzes, students: progress };
+  return { granularity, weeks, quizzes, students: progress };
 }

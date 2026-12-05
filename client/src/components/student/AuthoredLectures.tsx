@@ -8,6 +8,10 @@ import { loadString, loadStringSet, saveString, saveStringSet } from '../../lib/
 import { BookIcon, CheckIcon } from '../common/icons';
 import { EmptyState } from '../ui/EmptyState';
 import { PageIntro } from '../ui/PageIntro';
+import { Pagination } from '../ui/Pagination';
+
+/** Lectures shown per page. */
+const LECTURES_PER_PAGE = 12;
 import { completeLecture, syncCompletedLectures } from '../../api/lectureProgress';
 import { awardXp, nextUnlock } from '../../lib/xp';
 import { difficultyLabel, normalizeTier, tierRank } from '../../lib/difficulty';
@@ -125,6 +129,20 @@ export function AuthoredLectures() {
   }, [lectures, studentTier]);
   const upcoming = nextUnlock(studentTier);
 
+  // At most 12 lectures per page, in the order the sections are shown (hardest unlocked tier first).
+  const [page, setPage] = useState(1);
+  const ordered = useMemo(() => sections.flatMap((section) => section.items), [sections]);
+  const pageCount = Math.max(1, Math.ceil(ordered.length / LECTURES_PER_PAGE));
+  const currentPage = Math.min(page, pageCount);
+  const pageItems = ordered.slice((currentPage - 1) * LECTURES_PER_PAGE, currentPage * LECTURES_PER_PAGE);
+  const visibleSections = sections
+    .map((section) => ({ ...section, shown: section.items.filter((item) => pageItems.includes(item)) }))
+    .filter((section) => section.shown.length > 0 || (currentPage === 1 && section.items.length === 0));
+  const changePage = (next: number) => {
+    setPage(next);
+    document.getElementById('teacher-lectures-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   const renderCard = (lecture: LectureRecord) => {
     const isRead = read.has(lecture.id);
     return (
@@ -210,23 +228,31 @@ export function AuthoredLectures() {
         />
       ) : (
         <div className="flex flex-col gap-10">
-          {sections.map((section) => (
+          {visibleSections.map((section) => (
             <div key={section.tier} aria-labelledby={`tier-${section.tier}`} id={`tier-section-${section.tier}`} role="group">
               <div className="mb-4 flex flex-wrap items-center gap-3">
                 <h3 id={`tier-${section.tier}`} className="text-lg font-semibold text-parchment">{section.title}</h3>
                 {section.tier !== 'EASY' && <span className="badge-gold">Unlocked</span>}
-                <span className="text-xs text-muted">{section.items.length} {section.items.length === 1 ? 'lecture' : 'lectures'}</span>
+                <span className="text-xs text-muted">{section.items.length} {section.items.length === 1 ? 'lecture' : 'lectures'}{section.shown.length < section.items.length ? ` · showing ${section.shown.length} on this page` : ''}</span>
               </div>
               {section.items.length === 0 ? (
                 <p className="text-sm text-muted">Your teacher hasn’t published {difficultyLabel(section.tier)} lectures yet.</p>
               ) : (
                 <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                  {section.items.map(renderCard)}
+                  {section.shown.map(renderCard)}
                 </ul>
               )}
             </div>
           ))}
-          {upcoming && (
+          {ordered.length > LECTURES_PER_PAGE && (
+            <div>
+              <p className="text-center text-xs text-muted">
+                Showing {(currentPage - 1) * LECTURES_PER_PAGE + 1}–{Math.min(currentPage * LECTURES_PER_PAGE, ordered.length)} of {ordered.length}
+              </p>
+              <Pagination page={currentPage} pageCount={pageCount} onChange={changePage} label="lectures" />
+            </div>
+          )}
+          {upcoming && currentPage === pageCount && (
             <p className="rounded-xl border border-dashed border-white/15 p-4 text-sm text-muted">
               🔒 {upcoming.name} lectures unlock at level {upcoming.level}. Keep earning XP from lectures and quizzes.
             </p>

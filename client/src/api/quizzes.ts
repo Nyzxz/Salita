@@ -8,6 +8,7 @@ import type {
   QuizContent,
   QuizStartRecord,
   SubmitQuizAttemptRequest,
+  AnalyticsGranularity,
   TeacherAnalytics,
   UpdateQuizRequest,
 } from '@shared/types';
@@ -62,8 +63,8 @@ export async function fetchQuizResults(
   return { items: data, meta: meta ?? { total: data.length, page: 1, limit: data.length } };
 }
 
-export function fetchTeacherAnalytics(): Promise<TeacherAnalytics> {
-  return apiGet<TeacherAnalytics>('/api/quizzes/analytics');
+export function fetchTeacherAnalytics(granularity: AnalyticsGranularity = 'week'): Promise<TeacherAnalytics> {
+  return apiGet<TeacherAnalytics>('/api/quizzes/analytics', { granularity });
 }
 
 export function fetchQuestionBank(filters: { topic?: string; difficulty?: string } = {}): Promise<QuestionBankList> {

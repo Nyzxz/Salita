@@ -19,6 +19,9 @@ const UserManagementPage = lazy(() =>
 const ContentStudioPage = lazy(() =>
   import('./pages/admin/ContentStudioPage').then((m) => ({ default: m.ContentStudioPage })),
 );
+const TeacherProfilePage = lazy(() =>
+  import('./pages/admin/TeacherProfilePage').then((m) => ({ default: m.TeacherProfilePage })),
+);
 const AnalyticsPage = lazy(() => import('./pages/admin/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })));
 // The chat button loads after the page so it never delays a student's first paint.
 const ChatWidget = lazy(() => import('./components/chat/ChatWidget').then((m) => ({ default: m.ChatWidget })));
@@ -39,7 +42,8 @@ export default function App() {
         >
         <Routes>
           <Route path="/" element={<Navigate to="/login" replace />} />
-          <Route path="/login" element={<LoginPage />} />
+          <Route path="/login" element={<LoginPage role="STUDENT" />} />
+          <Route path="/teacher/login" element={<LoginPage role="TEACHER" />} />
           <Route path="/change-password" element={<ChangePasswordPage />} />
           <Route
             path="/dashboard/student"
@@ -86,6 +90,14 @@ export default function App() {
             element={
               <ProtectedRoute role="TEACHER">
                 <AnalyticsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/dashboard/admin/profile"
+            element={
+              <ProtectedRoute role="TEACHER">
+                <TeacherProfilePage />
               </ProtectedRoute>
             }
           />

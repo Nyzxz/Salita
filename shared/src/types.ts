@@ -658,8 +658,12 @@ export interface TierProgress {
   status: TierStatus;
 }
 
+/** How the learning trajectory groups results. */
+export type AnalyticsGranularity = 'day' | 'week' | 'month';
+
 export interface TeacherAnalytics {
-  /** ISO date (Monday) of each week the trend covers, oldest first. */
+  granularity: AnalyticsGranularity;
+  /** ISO date at which each bucket starts (a day, a Monday, or the 1st of a month), oldest first. */
   weeks: string[];
   quizzes: QuizAnalyticsItem[];
   students: StudentProgressItem[];

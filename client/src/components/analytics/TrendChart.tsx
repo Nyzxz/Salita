@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { StudentProgressItem, TrendPoint } from '@shared/types';
+import type { AnalyticsGranularity, StudentProgressItem, TrendPoint } from '@shared/types';
 
 export type TrendMetric = 'avg' | 'pass';
 
@@ -56,12 +56,23 @@ function smoothPath(points: Pt[]): string {
 const value = (point: TrendPoint | null, metric: TrendMetric): number | null =>
   point === null ? null : metric === 'avg' ? point.avgPercent : point.passRatePercent;
 
-export function weekLabel(iso: string): string {
-  return new Date(`${iso}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+/** Axis label for one bucket: "Dec 3" for a day or week start, "Dec 2026" for a month. */
+export function weekLabel(iso: string, granularity: AnalyticsGranularity = 'week'): string {
+  const date = new Date(`${iso}T00:00:00Z`);
+  return granularity === 'month'
+    ? date.toLocaleDateString(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' })
+    : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
+
+export const BUCKET_NAME: Record<AnalyticsGranularity, { unit: string; plural: string; starting: string }> = {
+  day: { unit: 'day', plural: 'days', starting: 'Day' },
+  week: { unit: 'week', plural: 'weeks', starting: 'Week of' },
+  month: { unit: 'month', plural: 'months', starting: 'Month of' },
+};
 
 interface TrendChartProps {
   weeks: string[];
+  granularity?: AnalyticsGranularity;
   students: StudentProgressItem[];
   metric: TrendMetric;
   /** Index of each student in the full list, so a student keeps one colour wherever they appear. */
@@ -71,7 +82,7 @@ interface TrendChartProps {
 }
 
 /** Multi-series smooth line chart: one line per student over the weeks, plus the class average. */
-export function TrendChart({ weeks, students, metric, colorIndex, selectedId, onSelect }: TrendChartProps) {
+export function TrendChart({ weeks, granularity = 'week', students, metric, colorIndex, selectedId, onSelect }: TrendChartProps) {
   const box = useRef<HTMLDivElement>(null);
   const [W, setW] = useState(640);
   useEffect(() => {
@@ -115,12 +126,12 @@ export function TrendChart({ weeks, students, metric, colorIndex, selectedId, on
 
   const anyData = series.some((entry) => entry.points.length > 0);
   const dimmed = selectedId !== null;
-  const everyOther = W < 520 ? 3 : weeks.length > 8 ? 2 : 1;
+  const everyOther = W < 520 ? (weeks.length > 8 ? 3 : 2) : weeks.length > 8 ? 2 : 1;
 
   return (
     <div className="surface p-2 sm:p-3">
       <div ref={box} className="w-full">
-      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block max-w-full" role="img" aria-label={`Weekly ${metric === 'avg' ? 'average score' : 'pass rate'} for each student over the last ${weeks.length} weeks`}>
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block max-w-full" role="img" aria-label={`${granularity === 'day' ? 'Daily' : granularity === 'month' ? 'Monthly' : 'Weekly'} ${metric === 'avg' ? 'average score' : 'pass rate'} for each student over the last ${weeks.length} ${BUCKET_NAME[granularity].plural}`}>
         {GRID.map((tick) => (
           <g key={tick}>
             <line x1={PAD.left} x2={W - PAD.right} y1={y(tick)} y2={y(tick)} stroke="currentColor" className="text-white/10" strokeWidth={1} />
@@ -129,7 +140,7 @@ export function TrendChart({ weeks, students, metric, colorIndex, selectedId, on
         ))}
         {weeks.map((week, index) =>
           index % everyOther === (weeks.length - 1) % everyOther ? (
-            <text key={week} x={x(index)} y={H - 12} textAnchor="middle" className="fill-muted" fontSize="11" fontWeight="600">{weekLabel(week)}</text>
+            <text key={week} x={x(index)} y={H - 12} textAnchor="middle" className="fill-muted" fontSize="11" fontWeight="600">{weekLabel(week, granularity)}</text>
           ) : null,
         )}
 
@@ -163,14 +174,14 @@ export function TrendChart({ weeks, students, metric, colorIndex, selectedId, on
                   className="cursor-pointer"
                   onClick={() => onSelect(student.studentId)}
                 >
-                  <title>{`${student.studentName} · week of ${weekLabel(weeks[point.week])}: ${Math.round(point.v)}% ${metric === 'avg' ? 'average' : 'pass rate'} (${point.items} item${point.items === 1 ? '' : 's'})`}</title>
+                  <title>{`${student.studentName} · ${BUCKET_NAME[granularity].starting.toLowerCase()} ${weekLabel(weeks[point.week], granularity)}: ${Math.round(point.v)}% ${metric === 'avg' ? 'average' : 'pass rate'} (${point.items} item${point.items === 1 ? '' : 's'})`}</title>
                 </circle>
               ))}
             </g>
           );
         })}
         {!anyData && (
-          <text x={W / 2} y={H / 2} textAnchor="middle" className="fill-muted" fontSize="13">No quiz or task results in these weeks yet.</text>
+          <text x={W / 2} y={H / 2} textAnchor="middle" className="fill-muted" fontSize="13">No quiz or task results in this period yet.</text>
         )}
       </svg>
       </div>

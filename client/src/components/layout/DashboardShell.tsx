@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import { Avatar } from '../common/Avatar';
 import { AvatarUploader } from '../profile/AvatarUploader';
 import { Brand } from '../common/Brand';
 import { LogOutIcon } from '../common/icons';
 import { NotificationBell } from '../common/NotificationBell';
+import { TEACHER_LOGIN_PATH } from '../../auth/routes';
 import { AppFooter } from './AppFooter';
 
 interface DashboardShellProps {
@@ -27,7 +28,7 @@ export function DashboardShell({ title, subtitle, eyebrow = 'Teacher workspace',
 
   const handleSignOut = () => {
     logout();
-    navigate('/login', { replace: true });
+    navigate(TEACHER_LOGIN_PATH, { replace: true });
   };
 
   return (
@@ -55,6 +56,11 @@ export function DashboardShell({ title, subtitle, eyebrow = 'Teacher workspace',
                 {pickerOpen && (
                   <div className="surface absolute right-0 top-full z-40 mt-2 w-72 p-4 shadow-xl">
                     <AvatarUploader accent="gold" />
+                    {session?.user.role === 'TEACHER' && (
+                      <Link to="/dashboard/admin/profile" onClick={() => setPickerOpen(false)} className="btn-secondary btn-sm mt-3 w-full justify-center">
+                        Manage profile
+                      </Link>
+                    )}
                   </div>
                 )}
               </div>
