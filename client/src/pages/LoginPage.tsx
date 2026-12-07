@@ -3,10 +3,9 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import type { UserRole } from '@shared/types';
 import { ApiRequestError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { dashboardPathFor, homePathFor, STUDENT_LOGIN_PATH } from '../auth/routes';
+import { dashboardPathFor, homePathFor, STUDENT_LOGIN_PATH, TEACHER_LOGIN_PATH } from '../auth/routes';
 import { Brand } from '../components/common/Brand';
-import { BookIcon, ChartIcon, EyeIcon, EyeOffIcon, LockIcon, QuizIcon, UserIcon } from '../components/common/icons';
-import { Notice } from '../components/ui/Notice';
+import { AlertIcon, BookIcon, ChartIcon, EyeIcon, EyeOffIcon, LockIcon, QuizIcon, UserIcon } from '../components/common/icons';
 import { LockedDialog } from '../components/auth/LockedDialog';
 
 const COPY: Record<UserRole, { heading: string; sub: string; hint: string; button: string; label: string }> = {
@@ -14,7 +13,7 @@ const COPY: Record<UserRole, { heading: string; sub: string; hint: string; butto
     heading: 'Welcome back',
     sub: 'Sign in to continue to your Salita workspace.',
     hint: 'Learn words, take quizzes, submit work.',
-    button: 'Sign in',
+    button: 'Sign in as student',
     label: 'Student',
   },
   TEACHER: {
@@ -25,6 +24,8 @@ const COPY: Record<UserRole, { heading: string; sub: string; hint: string; butto
     label: 'Teacher',
   },
 };
+
+const MAX_ATTEMPTS = 3;
 
 /** The public page signs students in; /teacher/login renders the same form for teachers. */
 export function LoginPage({ role = 'STUDENT' }: { role?: UserRole }) {
@@ -38,6 +39,8 @@ export function LoginPage({ role = 'STUDENT' }: { role?: UserRole }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [locked, setLocked] = useState(false);
+  const [capsLock, setCapsLock] = useState(false);
+  const [failures, setFailures] = useState(0);
   const copy = COPY[role];
 
   if (!isRestoring && session) {
@@ -60,11 +63,18 @@ export function LoginPage({ role = 'STUDENT' }: { role?: UserRole }) {
     } catch (err) {
       if (err instanceof ApiRequestError && err.status === 423) {
         setLocked(true);
+        setFailures(0);
         setPassword('');
         setIsSubmitting(false);
         return;
       }
-      setError(err instanceof ApiRequestError ? err.message : 'Something went wrong. Try again.');
+      if (err instanceof ApiRequestError && (err.status === 401 || err.status === 400)) {
+        // Same words for every failure: no hint whether the username exists or the role matched.
+        setFailures((count) => count + 1);
+        setError('Invalid username or password.');
+      } else {
+        setError(err instanceof ApiRequestError ? err.message : 'Something went wrong. Try again.');
+      }
       setIsSubmitting(false);
     }
   };
@@ -110,22 +120,34 @@ export function LoginPage({ role = 'STUDENT' }: { role?: UserRole }) {
         <p className="relative z-10 text-xs text-muted">Mabuhay! Six centuries of trade, colonization, and slang — one word at a time.</p>
       </aside>
 
-      <main className="flex min-h-[100dvh] flex-col items-center justify-center px-5 py-8 sm:px-8 sm:py-12">
+      <main className="flex min-h-[100dvh] flex-col items-center justify-center px-5 py-6 sm:px-8 sm:py-8">
         <div className="mb-6 lg:hidden">
           <Brand />
         </div>
 
         <div className="w-full max-w-[26rem] animate-scale-in 2xl:max-w-[28rem]">
-          <div className="mb-5 sm:mb-7">
+          <div className="mb-4 sm:mb-5">
             <h1 className="text-2xl sm:text-3xl font-semibold text-parchment">{copy.heading}</h1>
             <p className="mt-2 text-sm text-muted">{copy.sub}</p>
           </div>
 
           <div className="surface p-6 sm:p-7">
-            {role === 'TEACHER' && (
-              <p className="rounded-xl border border-gold/30 bg-gold/10 px-3 py-2 text-xs font-semibold text-gold-soft">Teacher access</p>
-            )}
-            <form onSubmit={handleSubmit} className={`${role === 'TEACHER' ? 'mt-5' : ''} flex flex-col gap-5`}>
+            <nav aria-label="Sign in as" className="mb-5 grid grid-cols-2 gap-1 rounded-xl border border-night-border bg-white/[0.03] p-1">
+              {([['STUDENT', 'Student', STUDENT_LOGIN_PATH], ['TEACHER', 'Teacher', TEACHER_LOGIN_PATH]] as const).map(([id, label, to]) => (
+                <Link
+                  key={id}
+                  to={to}
+                  replace
+                  aria-current={role === id ? 'page' : undefined}
+                  className={`rounded-lg px-3 py-2 text-center text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold ${
+                    role === id ? 'bg-gold text-night' : 'text-muted hover:text-parchment'
+                  }`}
+                >
+                  {label}
+                </Link>
+              ))}
+            </nav>
+            <form onSubmit={handleSubmit} className="flex flex-col gap-5">
               <div>
                 <label htmlFor="username" className="field-label">
                   Username
@@ -162,6 +184,10 @@ export function LoginPage({ role = 'STUDENT' }: { role?: UserRole }) {
                     required
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
+                    onKeyDown={(event) => setCapsLock(event.getModifierState('CapsLock'))}
+                    onKeyUp={(event) => setCapsLock(event.getModifierState('CapsLock'))}
+                    onBlur={() => setCapsLock(false)}
+                    aria-describedby={capsLock ? 'caps-lock-note' : undefined}
                     className={`${inputClasses} pr-11`}
                     placeholder="Enter your password"
                   />
@@ -169,16 +195,35 @@ export function LoginPage({ role = 'STUDENT' }: { role?: UserRole }) {
                     type="button"
                     onClick={() => setShowPassword((current) => !current)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
                     className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-muted transition-colors hover:bg-white/5 hover:text-parchment"
                   >
                     {showPassword ? <EyeOffIcon className="h-4 w-4" /> : <EyeIcon className="h-4 w-4" />}
                   </button>
                 </div>
+                {capsLock && (
+                  <p id="caps-lock-note" className="mt-2 flex items-center gap-1.5 text-xs font-medium text-gold-soft">
+                    <AlertIcon className="h-3.5 w-3.5 flex-none" /> Caps Lock is on
+                  </p>
+                )}
               </div>
 
-              {error && <Notice tone="error">{error}</Notice>}
+              <div aria-live="polite" aria-atomic="true">
+                {error && (
+                  <p className="flex items-start gap-2.5 rounded-xl border border-clay/35 bg-clay/10 px-4 py-3 text-sm text-parchment">
+                    <AlertIcon className="mt-0.5 h-4 w-4 flex-none text-clay" />
+                    <span>
+                      {error}
+                      {failures > 0 && failures < MAX_ATTEMPTS && (
+                        <span className="mt-1 block text-xs text-muted">{MAX_ATTEMPTS - failures} {MAX_ATTEMPTS - failures === 1 ? 'attempt' : 'attempts'} left before sign-in is paused for 15 minutes.</span>
+                      )}
+                      {failures >= MAX_ATTEMPTS && <span className="mt-1 block text-xs text-muted">Too many tries. Wait a few minutes before trying again.</span>}
+                    </span>
+                  </p>
+                )}
+              </div>
 
-              <button type="submit" disabled={isSubmitting} className="btn-primary w-full py-3">
+              <button type="submit" disabled={isSubmitting} className="btn-primary w-full py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-soft focus-visible:ring-offset-2 focus-visible:ring-offset-night">
                 {isSubmitting && (
                   <span
                     aria-hidden="true"
@@ -197,13 +242,23 @@ export function LoginPage({ role = 'STUDENT' }: { role?: UserRole }) {
           </ul>
 
           {role === 'STUDENT' ? (
-            <p className="mt-6 text-center text-xs leading-relaxed text-muted">
-              Accounts are created by your teacher. Trouble signing in? Ask your teacher to reset your password.
-            </p>
+            <>
+              <p className="mt-5 text-center text-xs leading-relaxed text-muted">
+                Accounts are created by your teacher. Forgot your password? Ask your teacher to reset it.
+              </p>
+              <p className="mt-2 text-center text-xs text-muted">
+                Not a student? <Link to={TEACHER_LOGIN_PATH} className="font-semibold text-gold-soft hover:underline">Teacher sign in</Link>
+              </p>
+            </>
           ) : (
-            <p className="mt-6 text-center text-xs leading-relaxed text-muted">
-              Not a teacher? <Link to={STUDENT_LOGIN_PATH} className="font-semibold text-gold-soft hover:underline">Student sign in</Link>
-            </p>
+            <>
+              <p className="mt-5 text-center text-xs leading-relaxed text-muted">
+                Need a password reset or a new teacher account? Contact your system administrator.
+              </p>
+              <p className="mt-2 text-center text-xs text-muted">
+                Not a teacher? <Link to={STUDENT_LOGIN_PATH} className="font-semibold text-gold-soft hover:underline">Student sign in</Link>
+              </p>
+            </>
           )}
         </div>
       </main>

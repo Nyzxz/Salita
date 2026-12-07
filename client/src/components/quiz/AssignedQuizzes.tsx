@@ -493,9 +493,9 @@ export function AssignedQuizzes() {
       )}
 
       {reviewing && (
-        <div className="surface animate-fade-in p-5 sm:p-6">
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <h3 className="text-lg font-semibold text-parchment">{reviewing.quizTitle} — your answers</h3>
+        <div className="surface min-w-0 animate-fade-in p-4 sm:p-6">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h3 className="min-w-0 flex-1 basis-48 break-words text-lg font-semibold text-parchment">{reviewing.quizTitle} — your answers</h3>
             <button type="button" className="btn-ghost btn-sm" onClick={() => setReviewing(null)}>Close</button>
           </div>
           <QuizReview attempt={reviewing} />

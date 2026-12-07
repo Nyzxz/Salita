@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { LectureRecord } from '@shared/types';
+import type { Category, LectureRecord, QuizDifficulty } from '@shared/types';
 import { useAuth } from '../../auth/AuthContext';
 import { fetchLectures } from '../../api/content';
 import { useLiveRefresh } from '../../lib/live';
@@ -9,6 +9,13 @@ import { BookIcon, CheckIcon } from '../common/icons';
 import { EmptyState } from '../ui/EmptyState';
 import { PageIntro } from '../ui/PageIntro';
 import { Pagination } from '../ui/Pagination';
+
+const TOPICS: { id: Category; label: string }[] = [
+  { id: 'greetings', label: 'Greetings' },
+  { id: 'food', label: 'Food' },
+  { id: 'values', label: 'Values' },
+  { id: 'phrases', label: 'Phrases' },
+];
 
 /** Lectures shown per page. */
 const LECTURES_PER_PAGE = 12;
@@ -121,12 +128,22 @@ export function AuthoredLectures() {
   // Level decides the tier. A student only ever receives lectures at or below their own tier
   // (the server enforces it); each unlocked tier gets its own section, newest first.
   const studentTier = session?.user.difficulty ?? 'EASY';
+  const unlockedTiers = (['EASY', 'MEDIUM', 'HARD'] as const).filter((tier) => tierRank(tier) <= tierRank(studentTier));
+  const [topic, setTopic] = useState<Category | 'all'>('all');
+  const [difficulty, setDifficulty] = useState<QuizDifficulty | 'all'>('all');
+  const filtering = topic !== 'all' || difficulty !== 'all';
+  // Filters apply to the whole list first; pagination then slices what is left.
+  const filtered = useMemo(
+    () => lectures.filter((lecture) => (topic === 'all' || lecture.category === topic) && (difficulty === 'all' || normalizeTier(lecture.difficulty) === difficulty)),
+    [lectures, topic, difficulty],
+  );
   const sections = useMemo(() => {
     const open = (['EASY', 'MEDIUM', 'HARD'] as const).filter((tier) => tierRank(tier) <= tierRank(studentTier));
     return open
-      .map((tier) => ({ tier, title: tier === 'EASY' ? 'Easy lectures' : `${difficultyLabel(tier)} lectures`, items: lectures.filter((lecture) => normalizeTier(lecture.difficulty) === tier) }))
+      .map((tier) => ({ tier, title: tier === 'EASY' ? 'Easy lectures' : `${difficultyLabel(tier)} lectures`, items: filtered.filter((lecture) => normalizeTier(lecture.difficulty) === tier) }))
+      .filter((section) => !filtering || section.items.length > 0)
       .reverse();
-  }, [lectures, studentTier]);
+  }, [filtered, studentTier, filtering]);
   const upcoming = nextUnlock(studentTier);
 
   // At most 12 lectures per page, in the order the sections are shown (hardest unlocked tier first).
@@ -138,6 +155,8 @@ export function AuthoredLectures() {
   const visibleSections = sections
     .map((section) => ({ ...section, shown: section.items.filter((item) => pageItems.includes(item)) }))
     .filter((section) => section.shown.length > 0 || (currentPage === 1 && section.items.length === 0));
+  const changeTopic = (next: Category | 'all') => { setTopic(next); setPage(1); };
+  const changeDifficulty = (next: QuizDifficulty | 'all') => { setDifficulty(next); setPage(1); };
   const changePage = (next: number) => {
     setPage(next);
     document.getElementById('teacher-lectures-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -146,10 +165,10 @@ export function AuthoredLectures() {
   const renderCard = (lecture: LectureRecord) => {
     const isRead = read.has(lecture.id);
     return (
-              <li id={`lecture-${lecture.id}`} key={lecture.id} className="surface-interactive flex flex-col p-6">
-                <div className="flex items-start justify-between gap-3">
-                  <h4 className="text-xl font-semibold text-parchment">{lecture.word}</h4>
-                  <div className="flex flex-none flex-wrap justify-end gap-1.5">
+              <li id={`lecture-${lecture.id}`} key={lecture.id} className="surface-interactive flex min-w-0 flex-col p-5 sm:p-6">
+                <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                  <h4 className="min-w-0 max-w-full break-words text-xl font-semibold text-parchment">{lecture.word}</h4>
+                  <div className="flex max-w-full flex-wrap gap-1.5 sm:justify-end">
                     {isRead && <span className="badge-leaf"><CheckIcon className="h-3 w-3" />Read</span>}
                     <span className="badge-gold">{difficultyLabel(normalizeTier(lecture.difficulty))}</span>
                     <span className="badge-neutral capitalize">{lecture.category}</span>
@@ -191,7 +210,7 @@ export function AuthoredLectures() {
   }
 
   return (
-    <section aria-labelledby="teacher-lectures-heading" className="flex flex-col gap-6">
+    <section aria-labelledby="teacher-lectures-heading" className="flex min-w-0 flex-col gap-6 pb-24">
       <PageIntro
         id="teacher-lectures-heading"
         eyebrow="From your teacher"
@@ -228,12 +247,38 @@ export function AuthoredLectures() {
         />
       ) : (
         <div className="flex flex-col gap-10">
+          <div className="flex flex-col gap-3" role="search" aria-label="Filter lectures">
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Difficulty">
+              <span className="w-full text-xs font-semibold uppercase tracking-wide text-muted sm:w-20">Level</span>
+              {(['all', ...unlockedTiers] as const).map((value) => (
+                <button key={value} type="button" aria-pressed={difficulty === value} onClick={() => changeDifficulty(value)} className={`rounded-full border px-3 py-1 text-xs transition ${difficulty === value ? 'border-gold bg-gold/15 text-gold' : 'border-night-border text-muted hover:text-parchment'}`}>
+                  {value === 'all' ? 'All levels' : difficultyLabel(value)}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Topic">
+              <span className="w-full text-xs font-semibold uppercase tracking-wide text-muted sm:w-20">Topic</span>
+              {([{ id: 'all', label: 'All topics' }, ...TOPICS] as { id: Category | 'all'; label: string }[]).map((item) => (
+                <button key={item.id} type="button" aria-pressed={topic === item.id} onClick={() => changeTopic(item.id)} className={`rounded-full border px-3 py-1 text-xs transition ${topic === item.id ? 'border-gold bg-gold/15 text-gold' : 'border-night-border text-muted hover:text-parchment'}`}>
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {filtering && ordered.length === 0 && (
+            <EmptyState
+              icon={<BookIcon />}
+              title="No lectures match these filters"
+              description="Try another topic or level."
+              action={<button type="button" className="btn-secondary btn-sm" onClick={() => { changeTopic('all'); changeDifficulty('all'); }}>Clear filters</button>}
+            />
+          )}
           {visibleSections.map((section) => (
             <div key={section.tier} aria-labelledby={`tier-${section.tier}`} id={`tier-section-${section.tier}`} role="group">
               <div className="mb-4 flex flex-wrap items-center gap-3">
                 <h3 id={`tier-${section.tier}`} className="text-lg font-semibold text-parchment">{section.title}</h3>
                 {section.tier !== 'EASY' && <span className="badge-gold">Unlocked</span>}
-                <span className="text-xs text-muted">{section.items.length} {section.items.length === 1 ? 'lecture' : 'lectures'}{section.shown.length < section.items.length ? ` · showing ${section.shown.length} on this page` : ''}</span>
+                <span className="text-xs text-muted">{section.items.length} {section.items.length === 1 ? 'lecture' : 'lectures'}</span>
               </div>
               {section.items.length === 0 ? (
                 <p className="text-sm text-muted">Your teacher hasn’t published {difficultyLabel(section.tier)} lectures yet.</p>
@@ -244,12 +289,12 @@ export function AuthoredLectures() {
               )}
             </div>
           ))}
-          {ordered.length > LECTURES_PER_PAGE && (
+          {ordered.length > 0 && (
             <div>
-              <p className="text-center text-xs text-muted">
+              <p className="text-center text-xs text-muted" aria-live="polite">
                 Showing {(currentPage - 1) * LECTURES_PER_PAGE + 1}–{Math.min(currentPage * LECTURES_PER_PAGE, ordered.length)} of {ordered.length}
               </p>
-              <Pagination page={currentPage} pageCount={pageCount} onChange={changePage} label="lectures" />
+              {pageCount > 1 && <Pagination page={currentPage} pageCount={pageCount} onChange={changePage} label="lectures" />}
             </div>
           )}
           {upcoming && currentPage === pageCount && (

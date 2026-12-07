@@ -63,7 +63,7 @@ export function StudentDashboard() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-screen max-w-full flex-col overflow-x-hidden">
       <StudentTopNav
         activeTab={activeTab}
         onChangeTab={changeTab}
@@ -73,7 +73,7 @@ export function StudentDashboard() {
 
       <div className="mx-auto grid w-full grid-cols-[minmax(0,1fr)] max-w-[1400px] 2xl:max-w-[1760px] flex-1 gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-10 lg:py-10 xl:px-8">
         <StudentSidebar activeTab={activeTab} onChangeTab={changeTab} />
-        <main className="min-w-0">
+        <main className="min-w-0 max-w-full pb-24 sm:pb-8">
         {/* The landing tab skips the fade so the first paint (the LCP element) is never held at opacity 0. */}
         <div key={activeTab} className={activeTab === 'dashboard' ? undefined : 'animate-fade-in-up'}>
           <Suspense fallback={<LoadingState />}>

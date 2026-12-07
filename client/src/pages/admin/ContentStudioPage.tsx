@@ -32,7 +32,7 @@ import { fetchTasks } from '../../api/tasks';
 import { useLiveRefresh } from '../../lib/live';
 import { DashboardShell } from '../../components/layout/DashboardShell';
 import { BackLink } from '../../components/layout/BackLink';
-import { BookIcon, EditIcon, PlusIcon, QuizIcon, TargetIcon, TrashIcon } from '../../components/common/icons';
+import { BookIcon, EditIcon, PlusIcon, QuizIcon, SearchIcon, TargetIcon, TrashIcon } from '../../components/common/icons';
 import { LIMITS } from '../../lib/limits';
 import { Field } from './studioField';
 import { RichTextEditor } from '../../components/ui/RichTextEditor';
@@ -84,6 +84,8 @@ interface ManageItem {
   id: string;
   title: string;
   detail: string;
+  /** Extra words the search box also matches (topic, meaning, notes). */
+  keywords?: string;
   difficulty?: QuizDifficulty;
   draft?: boolean;
   publishAt?: string;
@@ -126,8 +128,11 @@ function ManageList({
   const [bulkDelete, setBulkDelete] = useState(false);
   const [tierFilter, setTierFilter] = useState<'ALL' | QuizDifficulty>('ALL');
   const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
 
-  const filtered = pageSize && tierFilter !== 'ALL' ? items.filter((item) => normalizeTier(item.difficulty) === tierFilter) : items;
+  const needle = search.trim().toLowerCase();
+  const byTier = pageSize && tierFilter !== 'ALL' ? items.filter((item) => normalizeTier(item.difficulty) === tierFilter) : items;
+  const filtered = pageSize && needle ? byTier.filter((item) => `${item.title} ${item.detail} ${item.keywords ?? ''}`.toLowerCase().includes(needle)) : byTier;
   const pageCount = pageSize ? Math.max(1, Math.ceil(filtered.length / pageSize)) : 1;
   const safePage = Math.min(page, pageCount);
   const visible = pageSize ? filtered.slice((safePage - 1) * pageSize, safePage * pageSize) : filtered;
@@ -197,6 +202,19 @@ function ManageList({
         </div>
       )}
       {pageSize && (
+        <div className="relative mt-4" role="search">
+          <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => { setSearch(event.target.value); setPage(1); }}
+            placeholder="Search lectures by title, topic or keyword"
+            aria-label="Search lectures"
+            className="field pl-10"
+          />
+        </div>
+      )}
+      {pageSize && (
         <div className="mt-4 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by difficulty">
           {([{ value: 'ALL', label: 'All' }, ...DIFFICULTY_CHOICES] as { value: 'ALL' | QuizDifficulty; label: string }[]).map((choice) => (
             <button
@@ -218,7 +236,12 @@ function ManageList({
         ) : items.length === 0 ? (
           <EmptyState icon={<BookIcon />} title={emptyTitle} description="Items you publish will be listed here." />
         ) : filtered.length === 0 ? (
-          <EmptyState icon={<BookIcon />} title="Nothing at this difficulty" description="Choose another difficulty to see more." />
+          <EmptyState
+            icon={<BookIcon />}
+            title={needle ? `No lectures match “${search.trim()}”` : 'Nothing at this difficulty'}
+            description={needle ? 'Try a different word, or clear the search.' : 'Choose another difficulty to see more.'}
+            action={needle ? <button type="button" className="btn-secondary btn-sm" onClick={() => setSearch('')}>Clear search</button> : undefined}
+          />
         ) : (
           <ul className="flex flex-col gap-3">
             {visible.map((item) => (
@@ -787,7 +810,7 @@ function LectureBuilder() {
       kind="lecture"
       pageSize={6}
       onBulkDone={reload}
-      items={lectures.map((lecture) => ({ id: lecture.id, title: lecture.word, detail: lecture.translation, difficulty: lecture.difficulty, draft: lecture.draft, publishAt: lecture.publishAt }))}
+      items={lectures.map((lecture) => ({ id: lecture.id, title: lecture.word, detail: lecture.translation, difficulty: lecture.difficulty, draft: lecture.draft, publishAt: lecture.publishAt, keywords: `${lecture.category} ${lecture.phonetic ?? ''} ${lecture.historicalContext ?? ''}` }))}
       isLoading={isLoading}
       editingId={editingId}
       onEdit={startEdit}

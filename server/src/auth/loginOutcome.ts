@@ -17,7 +17,7 @@ export interface LoginHttpResult {
  * understands what happened without the API revealing which accounts exist.
  */
 export const GENERIC_LOGIN_ERROR =
-  'Incorrect username, password, or role. After 3 failed attempts an account is locked for 15 minutes.';
+  'Invalid username or password.';
 
 /** Shown (and recognised by the sign-in screen) when an account is locked. */
 export const ACCOUNT_LOCKED_ERROR = 'Your account is locked. Wait for 15 minutes.';
